@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "repo": "krdn/ai-dev-atlas",
+  "files": {
+    ".github/ISSUE_TEMPLATE/ai-task.yml": "515c658621152401147ecc44561ac10b4eb1fd4519949c1842d5bc44a7d5d67f",
+    ".github/ISSUE_TEMPLATE/bug-report.yml": "e190a3588d7eb886fde55e0be0c9307a06b373d99d9f56e509e532649c2f781a",
+    ".github/ISSUE_TEMPLATE/task.yml": "f498ab7fd40361979c6a7bcfd9d03564dfa57761451a50f9254d7717b293516d",
+    ".github/project-management.md": "82bb570df93d7841b385e5c1b46f573186f70b08a3e3a449fcc7810fac51b843",
+    ".github/pull_request_template.md": "974e44a3e096bb0086da9339b45f36fc0b2ede95100e3bcf1da3b8aab92ed461",
+    ".github/workflows/workflow-config.yml": "88044711bdc0390d84e6e6764983ee1074c9dd3408569d43e179f3cc3ee892ba",
+    "AGENTS.md": "b4ef10507905d1f32e4a4490c338572d3617e0c4c553aa95415b842ef023dbf0",
+    "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
+    "docs/INFISICAL.md": "b47b6cbcfa80f450cf412b9fa0d4b2650bb31350f45003bbf149382bc186abcd",
+    "docs/WORKFLOW.md": "5ca5967dac892068d0561c8d0d67f6fe39583ff9e14d4444c0445da7e6b83f24",
+    "docs/tasks/TEMPLATE.md": "464d25dcb78818d5197bceeeec1fc1be49f2da6039a9113a48f7ee3f2c340da2"
+  },
+  "seed_files": [
+    ".codex/config.toml",
+    ".github/dependabot.yml",
+    ".gitignore",
+    ".infisical.yaml",
+    "README.md",
+    "docs/STATE.md",
+    "docs/start-context.json"
+  ]
+}

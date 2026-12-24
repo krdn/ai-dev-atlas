@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "sources": {
+    "ccpm": {
+      "repo": "automazeio/ccpm",
+      "ref": "main",
+      "sha": "0bcfabb516913b6d484f20a8c9e449fae8e0c0ee",
+      "mode": "branch",
+      "readme_sha256": "1d86f5ed23b3ce956a9562726d71fe43427d10c38b802dc5235ac74d1bc9acd6",
+      "url": "https://github.com/automazeio/ccpm/tree/0bcfabb516913b6d484f20a8c9e449fae8e0c0ee",
+      "readme_url": "https://github.com/automazeio/ccpm/blob/0bcfabb516913b6d484f20a8c9e449fae8e0c0ee/README.md",
+      "readme_commit": "0bcfabb516913b6d484f20a8c9e449fae8e0c0ee"
+    },
+    "spec-kit": {
+      "repo": "github/spec-kit",
+      "ref": "v1.5.1",
+      "sha": "76b80b5f439b7413978c2b28c752a09f92918b3e",
+      "mode": "release",
+      "readme_sha256": "b0ab9499aaa475529b97c173d7b70504cd2773313e85949e0fce12a488170a12",
+      "url": "https://github.com/github/spec-kit/tree/76b80b5f439b7413978c2b28c752a09f92918b3e",
+      "readme_url": "https://github.com/github/spec-kit/blob/571736d35db0f0611f2faf90bc0703f2eb632670/README.md",
+      "readme_commit": "571736d35db0f0611f2faf90bc0703f2eb632670"
+    },
+    "gsd-core": {
+      "repo": "open-gsd/gsd-core",
+      "ref": "v1.25.0",
+      "sha": "5365a9354b15c454167748b730aa17e7079d4d76",
+      "mode": "release",
+      "readme_sha256": "66fe062ee3705af835b09ffa8da112fd14bc8a6025f0d4fb22b4291d353268a9",
+      "url": "https://github.com/open-gsd/gsd-core/tree/5365a9354b15c454167748b730aa17e7079d4d76",
+      "readme_url": "https://github.com/open-gsd/gsd-core/blob/3a1a0feb3e6e8f342d5d1f87c74d24feb1efb258/README.md",
+      "readme_commit": "3a1a0feb3e6e8f342d5d1f87c74d24feb1efb258"
+    },
+    "gh-aw": {
+      "repo": "github/gh-aw",
+      "ref": "v1.4.8",
+      "sha": "8320375318b28229673a6b518c5208d774f7f30c",
+      "mode": "release",
+      "readme_sha256": "f8702b9f6f1822729420b6f5bff33475bda0821f5b526d7a9aa24f0ac79727f9",
+      "url": "https://github.com/github/gh-aw/tree/8320375318b28229673a6b518c5208d774f7f30c",
+      "readme_url": "https://github.com/github/gh-aw/blob/d4ed343ec11f27faba4f1dd026eac6381c6ce49b/README.md",
+      "readme_commit": "d4ed343ec11f27faba4f1dd026eac6381c6ce49b"
+    },
+    "claude-code-action": {
+      "repo": "anthropics/claude-code-action",
+      "ref": "v1",
+      "sha": "bbf0250c9672175517039bce8e01e0ec1dfc7b23",
+      "mode": "release",
+      "readme_sha256": "a381c47399445c97480d025a406f485644fdd5f4f7ffd880be0567ac2f7b4640",
+      "url": "https://github.com/anthropics/claude-code-action/tree/bbf0250c9672175517039bce8e01e0ec1dfc7b23",
+      "readme_url": "https://github.com/anthropics/claude-code-action/blob/a1c1ca95b1c7d4bc259239f197fef687e3c00ebf/README.md",
+      "readme_commit": "a1c1ca95b1c7d4bc259239f197fef687e3c00ebf"
+    }
+  }
+}

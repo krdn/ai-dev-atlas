@@ -1,0 +1,74 @@
+name: Workflow configuration
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  configuration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: 구성 파일 확인 (앱 테스트는 별도)
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, traceback
+          from pathlib import Path
+
+          summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+          checked = []
+          failures = []
+
+          def run_check(name, fn):
+              try:
+                  fn()
+                  checked.append(name)
+              except Exception as exc:
+                  detail = ''.join(traceback.format_exception_only(type(exc), exc)).strip()
+                  failures.append((name, detail))
+
+          def check_project_setup():
+              setup = json.loads(Path('.github/project-setup.json').read_text(encoding='utf-8'))
+              assert setup['schema'] == 1, 'schema must be 1'
+              assert setup['repo'].lower() == os.environ['GITHUB_REPOSITORY'].lower(), 'repo mismatch'
+              for key in ('repository_url', 'issue_url', 'project_url', 'project_number', 'milestone_number'):
+                  assert setup.get(key), f'missing {key}'
+
+          run_check('.github/project-setup.json', check_project_setup)
+          for name in ('workflow-state.json', 'upstreams.lock.json', 'start-check.json'):
+              run_check(
+                  f'.github/{name}',
+                  lambda filename=name: json.loads((Path('.github') / filename).read_text(encoding='utf-8')),
+              )
+
+          if failures:
+              lines = [
+                  '### ❌ Workflow configuration — 실패',
+                  '',
+                  '- 재현 명령: `gon-workflow ready .`',
+                  f'- 실패 항목 ({len(failures)}건):',
+              ]
+              for name, detail in failures:
+                  lines.append(f'  - `{name}`: {detail}')
+              lines.extend(['', '- 핵심 오류 (tail):', '', '~~~~text'])
+              for name, detail in failures:
+                  lines.append(f'{name}: {detail}')
+              lines.extend(['~~~~', ''])
+              summary = '\n'.join(lines)
+              if summary_path:
+                  with open(summary_path, 'a', encoding='utf-8') as stream:
+                      stream.write(summary)
+              print(summary, file=sys.stderr)
+              sys.exit(1)
+
+          summary = (
+              '### ✅ Workflow configuration — 통과\n\n'
+              f'- 확인 항목 ({len(checked)}건): ' + ', '.join(f'`{item}`' for item in checked) + '\n'
+              '- 참고: 구성 파일 검사만 수행했습니다. 애플리케이션 테스트·배포 워크플로도 실패 테스트명·핵심 오류 tail·재현 명령을 `$GITHUB_STEP_SUMMARY`에 기록하세요.\n'
+          )
+          if summary_path:
+              with open(summary_path, 'a', encoding='utf-8') as stream:
+                  stream.write(summary)
+          print('구성 파일 검사 통과. 애플리케이션 테스트/배포는 수행하지 않았습니다.')
+          PY
