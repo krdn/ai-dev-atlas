@@ -2,12 +2,16 @@
 
 기준: https://github.com/krdn/ai-dev-atlas/issues
 
-- 목표: 미작성
-- 현재 작업: 없음 (AI 작업 요청 대기)
-- 다음 작업: 미정
+- 목표: AI로 소프트웨어 서비스를 시작·조사·설계·개발·테스트·배포·운영하는 전체 기술 지형을 목표·선행 지식·실패 원인·검증 증거로 연결한 한국어 인터랙티브 학습 지도 정적 웹 MVP 구축
+- 현재 작업: [docs/tasks/1-ai-dev-atlas-mvp.md](tasks/1-ai-dev-atlas-mvp.md) (이슈 [#1](https://github.com/krdn/ai-dev-atlas/issues/1), 브랜치 `feat/ai-dev-atlas-mvp`)
+- 다음 작업: Draft PR 검토 및 소유자 수용 확인 후 병합·정적 배포 여부 결정
 - 작업 파일 양식: [TEMPLATE](tasks/TEMPLATE.md)
-- 확정 결정: 없음
-- 완료/미완료: 시작 준비
-- 실패한 시도: 없음
-- 검증 근거: 없음
-- 다음 행동: GitHub 구성 완료 후 이 프로젝트에서 AI 작업을 별도로 요청
+- 확정 결정:
+  - React 19 + TypeScript strict + Vite 정적 SPA (`base: './'`, 회원가입·AI API 키 불필요)
+  - 17개 분야·12단계 학습 순서·필수/중요/심화·중복 제거 단일 기술 카탈로그·정방향/역방향 목표 경로·공식 출처 레지스트리를 단일 데이터 원본으로 분리
+  - 문헌 근거([start-context.json](start-context.json))와 미검증 사용성 가설([architecture-and-research.md](design/architecture-and-research.md))을 구분 기록
+  - 주간 출처 갱신 절차는 [OPERATIONS.md](OPERATIONS.md)에 정의(중복 스케줄러 미등록, 실패·오류 시 기존 공개본 보존)
+- 완료/미완료: 공개 저장소(`main` `46906e2d`)·Project(#27)·`gon-workflow ready`·`implementation-ready`·웹 MVP 구현·데이터/주간갱신/PC·모바일 브라우저 검증·사전 이종 리뷰 반영 완료 / 검토용 Draft PR 제출 및 소유자 확인 대기(병합·운영 배포 미수행)
+- 실패한 시도: `gon-workflow start`가 중앙 `github_setup.py`의 `gh project list` `--closed` 누락 버그로 중단됨 → 승인(안 B) 하에 Atlas 범위 내 보완 완료 후 `gon-workflow ready` 정식 통과
+- 검증 근거: `npm run verify:data && npm run typecheck && npm run test && npm run build` (3파일 12건 통과, `npm audit` 0건), 동적 `127.0.0.1` `/ai-dev-atlas/` PC·모바일 실브라우저 검증 통과, 사전 이종 리뷰(`claude-sonnet-5-5-high`, `useG1Credits:false`) B1+M1~M7 반영, `.project-atlas` 미생성(`DIR_NOT_FOUND`) 확인, 실제 사용자 시험 `NOT_RUN`
+- 다음 행동: Draft PR 원격 CI 통과 확인 후 소유자 시안 검토 및 병합·배포 승인 대기

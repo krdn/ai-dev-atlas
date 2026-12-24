@@ -1,7 +1,28 @@
 {
-  "checked_at": "2026-12-24T11:55:23.214045+00:00",
-  "objective": "",
-  "sources": [],
-  "decisions": "",
-  "status": "pending_research"
+  "checked_at": "2026-12-24T11:59:17Z",
+  "objective": "AI로 소프트웨어 서비스를 시작·조사·설계·개발·테스트·배포·운영하는 전체 기술 지형을 목표·선행 지식·실패 원인·검증 증거로 연결한 한국어 반응형 정적 인터랙티브 학습 지도 웹 MVP(AI Dev Atlas)를 krdn/ai-dev-atlas 공개 저장소에 구축한다.",
+  "sources": [
+    {
+      "url": "https://drum.lib.umd.edu/items/155a868e-fb83-4115-9899-9187ea8c0498",
+      "finding": "Ben Shneiderman(1996) 'The Eyes Have It: A Task by Data Type Taxonomy for Information Visualizations' 원문 메타데이터·초록 직접 확인(HTTP 200). 'Overview first, zoom and filter, then details-on-demand' 시각 정보 탐색 원칙을 첫 화면 노선도 개요 → 목표·중요도·검색 필터 → 역 상세 서랍 흐름의 직접 설계 근거로 채택."
+    },
+    {
+      "url": "https://journals.sagepub.com/doi/10.3102/00346543076003413",
+      "finding": "Nesbit & Adesope(2006) 'Learning With Concept and Knowledge Maps: A Meta-Analysis'(Review of Educational Research 76(3), 413-448). SAGE 원문 페이지는 자동화 요청 시 HTTP 403 반환해 접근 제한을 기록하고, 학술 요약 근거로 개념·지식 지도가 전통적 선형 텍스트 대비 성취·기억 유지에 유의미한 긍정 효과를 보이며 능동적 조작·구성이 단순 열람보다 효과적임을 확인해 상호작용 실습·경로 전환 설계 근거로 반영."
+    },
+    {
+      "url": "https://ies.ed.gov/ncee/wwc/PracticeGuide/1",
+      "finding": "IES WWC Practice Guide 1(Pashler et al., 2007) 'Organizing Instruction and Study to Improve Student Learning' 원문 페이지 직접 확인(HTTP 200). 7대 권고 중 도해와 언어 설명 결합(시각·설명 인접 배치), 풀이 예제와 스스로 풀기 교차, 추상 개념과 구체 사례 연결, 저부담 퀴즈를 통한 회상 연습을 역 상세 패널의 한 문장 요약·가상 서비스 예시·실습+오답 피드백 구조의 근거로 적용."
+    },
+    {
+      "url": "https://www.w3.org/WAI/tutorials/images/complex/",
+      "finding": "W3C WAI Complex Images 튜토리얼 직접 확인(HTTP 200). 복합 도표·다이어그램에는 짧은 대체 텍스트뿐 아니라 구조화된 장문 텍스트 동등 정보(인접 구조 목록·표·링크)를 제공해야 함을 확인해 SVG 환승 노선도와 나란히 키보드·스크린리더용 구조화 노선/역 목록 뷰를 동등 제공."
+    },
+    {
+      "url": "https://www.w3.org/TR/WCAG22/",
+      "finding": "W3C WCAG 2.2 권고안 직접 확인(HTTP 200). 색상 단독 정보 전달 금지(선 모양·기호·라벨 병행), 4.5:1 이상 명암비, 완전한 키보드 탐색·포커스 표시, prefers-reduced-motion 모션 감소 준수를 접근성 기준으로 채택."
+    }
+  ],
+  "decisions": "1) 정적 프런트엔드 단일 범위: React 19 + TypeScript(strict) + Vite 정적 SPA, base='./' 상대 경로 빌드와 해시/쿼리 기반 상태 공유로 저장소·하위 경로 어디서나 회원가입·AI API 키 없이 동작. 2) 데이터·표현 분리: 17개 분야·12단계 학습 순서·필수/중요/심화 3등급·중복 제거된 단일 기술 카탈로그·정방향 제작/역방향 장애 복구 목표 경로·공식 출처 레지스트리(확인일·변경 이력·영향 경로)를 단일 원본 데이터 모듈로 분리하고 스키마·무결성 자동 검증 테스트를 구축. 3) 근거 vs 가설 구분: 시각화 계층(Shneiderman), 도해·예제·회상(WWC), 텍스트 동등성(WAI/WCAG 2.2)은 문헌 근거로 명시하고, '환승 노선도 메타포와 정방향/역방향 전환이 기존 선형 로드맵 대비 초보자의 첫 행동 선택과 원인 역추적 시간을 단축한다'는 명제는 미검증 사용성 가설과 테스트 과제로 문서에 구분 기록(실제 사용자 시험 완료로 꾸미지 않음). 4) 주간 갱신 분리: 외부 주간 자동화가 공식 출처 대조 초안 PR을 올릴 때 사용하는 검증 스크립트와 예시 픽스처 테스트를 실제 공개 데이터와 엄격히 분리한다.",
+  "status": "reviewed"
 }

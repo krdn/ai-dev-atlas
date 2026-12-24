@@ -9,3 +9,7 @@
 .local/
 __pycache__/
 .claude/settings.local.json
+node_modules/
+dist/
+.vite/
+coverage/

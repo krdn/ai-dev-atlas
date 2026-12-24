@@ -1,0 +1,28 @@
+{
+  "name": "ai-dev-atlas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI로 소프트웨어를 시작·설계·개발·테스트·배포·운영하는 전 과정을 목표·선행 지식·실패 원인·검증 증거로 연결한 한국어 인터랙티브 학습 지도",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "verify:data": "vitest run tests/data-integrity.test.ts tests/weekly-refresh.test.ts"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "^5.8.3",
+    "vite": "^6.4.6",
+    "vitest": "^5.1.2"
+  }
+}
