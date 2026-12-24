@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   getStationTechnologies,
   LINE_BY_ID,
@@ -7,6 +7,19 @@ import {
   TIER_META,
 } from '../data';
 import type { GoalPath, ImportanceTier, Station } from '../types/atlas';
+import { DuplicateSignupMiniLab } from './DuplicateSignupMiniLab';
+
+interface StationDetailProps {
+  station: Station;
+  activeGoal: GoalPath;
+  tierFilter: ImportanceTier | 'all';
+  highlightedTechId: string | null;
+  isCompleted: boolean;
+  selectedPracticeOptionId?: string;
+  onToggleComplete: (stationId: string) => void;
+  onAnswerPractice: (stationId: string, optionId: string, isCorrect: boolean) => void;
+  onSelectStation: (stationId: string, techId?: string | null) => void;
+}
 
 /** 문자열 안의 `inline code`를 깔끔한 <code> 요소로 렌더링 */
 function renderRichText(text: string): ReactNode {
@@ -22,18 +35,6 @@ function renderRichText(text: string): ReactNode {
   );
 }
 
-interface StationDetailProps {
-  station: Station;
-  activeGoal: GoalPath;
-  tierFilter: ImportanceTier | 'all';
-  highlightedTechId: string | null;
-  isCompleted: boolean;
-  selectedPracticeOptionId?: string;
-  onToggleComplete: (stationId: string) => void;
-  onAnswerPractice: (stationId: string, optionId: string, isCorrect: boolean) => void;
-  onSelectStation: (stationId: string, techId?: string | null) => void;
-}
-
 export function StationDetail({
   station,
   activeGoal,
@@ -45,6 +46,8 @@ export function StationDetail({
   onAnswerPractice,
   onSelectStation,
 }: StationDetailProps) {
+  const [showAllTechs, setShowAllTechs] = useState(false);
+
   const line = LINE_BY_ID.get(station.lineId);
   const stepIndex = activeGoal.steps.findIndex((s) => s.stationId === station.id);
   const currentGoalStep = stepIndex >= 0 ? activeGoal.steps[stepIndex] : undefined;
@@ -57,45 +60,65 @@ export function StationDetail({
   const allTechs = getStationTechnologies(station.id);
   const visibleTechs =
     tierFilter === 'all' ? allTechs : allTechs.filter((t) => t.tier === tierFilter);
-  const principleTechs = visibleTechs.filter((t) => t.kind === 'principle');
-  const toolTechs = visibleTechs.filter((t) => t.kind === 'tool');
 
+  const featuredSet = new Set(station.featuredTechIds);
+  const highlightIsOutsideFeatured =
+    highlightedTechId !== null &&
+    visibleTechs.some((t) => t.id === highlightedTechId && !featuredSet.has(t.id));
+
+  useEffect(() => {
+    if (highlightIsOutsideFeatured) {
+      setShowAllTechs(true);
+    }
+  }, [highlightIsOutsideFeatured]);
+
+  const defaultCollapsedList = (() => {
+    const featuredMatches = visibleTechs.filter(
+      (t) => featuredSet.has(t.id) || t.id === highlightedTechId,
+    );
+    return (featuredMatches.length > 0 ? featuredMatches : visibleTechs).slice(0, 6);
+  })();
+
+  const displayedTechs = showAllTechs ? visibleTechs : defaultCollapsedList;
+  const hiddenCount = Math.max(0, visibleTechs.length - displayedTechs.length);
   const selectedOption = station.practice.options.find(
     (opt) => opt.id === selectedPracticeOptionId,
   );
 
   const sources = station.sourceIds
     .map((id) => SOURCE_BY_ID.get(id))
-    .filter((s) => s !== undefined);
+    .filter((s): s is NonNullable<typeof s> => s !== undefined);
+
+  const showDuplicateMiniLab =
+    activeGoal.id === 'goal-incident-duplicate-signup' && currentGoalStep !== undefined;
 
   return (
-    <section className="panel detail-panel" aria-label={`${station.name} 역 상세 안내`}>
-      <div>
+    <section className="panel detail-panel" aria-label={`${station.name} 상세 안내`}>
+      {/* 헤더 */}
+      <div className="detail-top">
         <div className="detail-badges">
           {line && (
             <span
               className="badge"
               style={{
-                background: `${line.color}18`,
+                background: `${line.color}14`,
                 color: line.color,
-                borderColor: `${line.color}55`,
+                borderColor: `${line.color}44`,
               }}
             >
-              {line.shortName} · {line.symbolLabel}
+              {line.shortName}
             </span>
           )}
           <span className={`badge badge-tier-${station.tier}`}>
             {TIER_META[station.tier].label}
           </span>
           <span className="badge badge-tool">12단계 중 {station.stageNumber}단계</span>
-          {isCompleted && <span className="badge badge-done">학습 완료 ✓</span>}
+          {isCompleted && <span className="badge badge-done">완료 ✓</span>}
         </div>
 
         <div className="detail-header">
           <div>
-            <h2 className="detail-title">
-              {station.order}. {station.name}
-            </h2>
+            <h2 className="detail-title">{station.name}</h2>
             <div className="detail-en">{station.englishName}</div>
           </div>
           <button
@@ -108,19 +131,17 @@ export function StationDetail({
         </div>
       </div>
 
-      {/* 현재 목표 경로 내 역할 (정방향 / 역방향 복구 맥락) */}
+      {/* 최상단: 선택한 목표에서 지금 바로 할 일 */}
       {currentGoalStep && (
         <div
           className={`detail-goal-callout${activeGoal.direction === 'reverse' ? ' reverse' : ''}`}
         >
-          <strong>
-            [{activeGoal.shortTitle} · {stepIndex + 1}/{activeGoal.steps.length}단계]{' '}
-            {currentGoalStep.stepTitle}
-          </strong>
-          <p style={{ margin: '0.3rem 0 0' }}>{renderRichText(currentGoalStep.action)}</p>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-            {renderRichText(currentGoalStep.originStageNote)}
-          </p>
+          <div className="detail-goal-eyebrow">
+            {activeGoal.shortTitle} · {stepIndex + 1}/{activeGoal.steps.length}단계 지금 할 일
+          </div>
+          <strong className="detail-goal-title">{currentGoalStep.stepTitle}</strong>
+          <p className="detail-goal-action">{renderRichText(currentGoalStep.action)}</p>
+          <p className="detail-goal-origin">{renderRichText(currentGoalStep.originStageNote)}</p>
           <div className="detail-goal-nav">
             {prevStep && (
               <button
@@ -146,52 +167,34 @@ export function StationDetail({
         </div>
       )}
 
-      {/* 쉬운 한 문장 */}
+      {/* 한 문장 쉬운 설명 (본문 ~16px) */}
       <p className="detail-summary">{station.plainSummary}</p>
 
-      {/* 무엇을 만들고 다음이 왜 필요한지 + 구체 예시 */}
+      {/* 중복 신청 사고 미니 실험 (역추적 시나리오에서 직접 결과 차이 체험) */}
+      {showDuplicateMiniLab && (
+        <DuplicateSignupMiniLab key={station.id} stationId={station.id} />
+      )}
+
+      {/* 만드는 것 & 예시 */}
       <div className="detail-section">
-        <h3>무엇을 만들고 다음 단계가 왜 필요한가</h3>
-        <div className="kv-grid">
-          <div className="kv-box">
-            <span className="kv-label">이 역에서 만드는 산출물</span>
-            {renderRichText(station.deliverable)}
+        <h3>무엇을 만들고 왜 다음이 필요한가</h3>
+        <dl className="clean-dl">
+          <div>
+            <dt>만드는 결과물</dt>
+            <dd>{renderRichText(station.deliverable)}</dd>
           </div>
-          <div className="kv-box">
-            <span className="kv-label">다음 단계가 필요한 이유</span>
-            {renderRichText(station.whyNextMatters)}
+          <div>
+            <dt>다음 단계가 필요한 이유</dt>
+            <dd>{renderRichText(station.whyNextMatters)}</dd>
           </div>
-          <div className="kv-box">
-            <span className="kv-label">구체 예시 (가상 동네 행사 신청 앱)</span>
-            {renderRichText(station.concreteExample)}
+          <div>
+            <dt>구체 예시 (가상 동네 행사 신청 앱)</dt>
+            <dd>{renderRichText(station.concreteExample)}</dd>
           </div>
-        </div>
+        </dl>
       </div>
 
-      {/* 사람 판단 vs AI 위임 */}
-      <div className="detail-section">
-        <h3>사람의 판단 vs AI에게 맡길 일</h3>
-        <div className="split-cols">
-          <div className="role-box">
-            <strong>사람이 판단·책임</strong>
-            <ul>
-              {station.humanJudgement.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-          <div className="role-box">
-            <strong>AI에게 위임·보조</strong>
-            <ul>
-              {station.aiDelegation.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      </div>
-
-      {/* 1문항 자가 실습과 성공 증거·오답 피드백 */}
+      {/* 1문항 자가 실습 */}
       <div className="detail-section">
         <h3>짧은 실습과 성공 증거</h3>
         <div className="practice-box">
@@ -228,138 +231,159 @@ export function StationDetail({
             )}
           </div>
           <div className="evidence-note">
-            <strong>성공 증거 기준:</strong> {renderRichText(station.practice.successEvidence)}
+            <strong>성공 증거:</strong> {renderRichText(station.practice.successEvidence)}
           </div>
         </div>
       </div>
 
-      {/* 연결된 개별 기술(원리)과 선택지 도구 분리 */}
+      {/* 사람 판단 vs AI 위임 */}
       <div className="detail-section">
-        <h3>
-          연결된 기술과 선택지 도구 ({visibleTechs.length}/{allTechs.length})
-        </h3>
-        <p style={{ margin: 0, fontSize: '0.79rem', color: 'var(--ink-muted)' }}>
-          <strong>핵심 원리</strong>를 먼저 익히고, <strong>선택지 도구</strong>는 팀·환경에 맞는
-          1~2개만 골라 써도 충분합니다.
+        <h3>사람의 판단 vs AI에게 맡길 일</h3>
+        <div className="split-cols">
+          <div className="role-box">
+            <strong>사람이 판단·책임</strong>
+            <ul>
+              {station.humanJudgement.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="role-box">
+            <strong>AI에게 위임·보조</strong>
+            <ul>
+              {station.aiDelegation.map((item) => (
+                <li key={item}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      {/* 연결된 개별 기술·도구 (밀도 유지: 대표 항목 우선, 나머지는 펼치기로 탐색) */}
+      <div className="detail-section">
+        <div className="section-head-row">
+          <h3>
+            연결된 기술 · 선택 도구 ({visibleTechs.length}개)
+          </h3>
+          {(hiddenCount > 0 || (showAllTechs && visibleTechs.length > defaultCollapsedList.length)) && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-expanded={showAllTechs}
+              onClick={() => setShowAllTechs((v) => !v)}
+            >
+              {showAllTechs ? '핵심만 보기' : `나머지 ${hiddenCount}개 더 보기`}
+            </button>
+          )}
+        </div>
+        <p className="helper-copy">
+          <strong>원리</strong>를 먼저 이해하고, <strong>선택 도구</strong>는 환경에 맞는 1~2개만
+          고릅니다.
         </p>
 
-        {visibleTechs.length === 0 && (
-          <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
-            현재 중요도 필터({TIER_META[tierFilter as ImportanceTier]?.label})에 해당하는 기술이
-            없습니다. 상단에서 ‘전체’를 선택해 보세요.
+        {visibleTechs.length === 0 ? (
+          <p className="helper-copy">
+            {tierFilter === 'all'
+              ? '연결된 기술이 없습니다.'
+              : `현재 중요도 필터(${TIER_META[tierFilter].label})에 해당하는 기술이 없습니다. 상단에서 ‘전체’를 눌러 보세요.`}
           </p>
-        )}
-
-        {[
-          { heading: '핵심 원리', list: principleTechs },
-          { heading: '선택지 도구 (전부 학습 불필요)', list: toolTechs },
-        ].map(({ heading, list }) =>
-          list.length > 0 ? (
-            <div key={heading} className="tech-list">
-              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--ink-secondary)' }}>
-                {heading}
-              </div>
-              {list.map((tech) => {
-                const otherStations = tech.stationIds.filter((id) => id !== station.id);
-                return (
-                  <div
-                    key={tech.id}
-                    className={`tech-item${highlightedTechId === tech.id ? ' highlighted' : ''}`}
-                  >
-                    <div className="tech-item-head">
-                      <span className="tech-name">{tech.name}</span>
-                      <span
-                        className={`badge ${
-                          tech.kind === 'principle' ? 'badge-principle' : 'badge-tool'
-                        }`}
-                      >
-                        {tech.kind === 'principle' ? '원리' : '선택지'}
-                      </span>
-                      <span className={`badge badge-tier-${tech.tier}`}>
-                        {TIER_META[tech.tier].label}
-                      </span>
-                    </div>
-                    <p className="tech-summary">{tech.summary}</p>
-                    <p className="tech-selection-note">{tech.selectionNote}</p>
-                    {otherStations.length > 0 && (
-                      <div className="link-pills">
-                        <span style={{ fontSize: '0.75rem', color: 'var(--ink-muted)' }}>
-                          함께 연결된 역:
-                        </span>
-                        {otherStations.map((otherId) => {
-                          const target = STATION_BY_ID.get(otherId);
-                          if (!target) return null;
-                          return (
-                            <button
-                              key={otherId}
-                              type="button"
-                              className="station-jump-pill"
-                              onClick={() => onSelectStation(otherId, tech.id)}
-                            >
-                              {target.order}. {target.name}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+        ) : (
+          <div className="tech-list">
+            {displayedTechs.map((tech) => {
+              const otherStations = tech.stationIds.filter((id) => id !== station.id);
+              const techSource = SOURCE_BY_ID.get(tech.sourceId);
+              return (
+                <div
+                  key={tech.id}
+                  className={`tech-item${highlightedTechId === tech.id ? ' highlighted' : ''}`}
+                >
+                  <div className="tech-item-head">
+                    <span className="tech-name">{tech.name}</span>
+                    <span
+                      className={`badge ${
+                        tech.kind === 'principle' ? 'badge-principle' : 'badge-tool'
+                      }`}
+                    >
+                      {tech.kind === 'principle' ? '원리' : '선택 도구'}
+                    </span>
+                    <span className={`badge badge-tier-${tech.tier}`}>
+                      {TIER_META[tech.tier].label}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
-          ) : null,
+                  <p className="tech-summary">{tech.summary}</p>
+                  <p className="tech-when">
+                    <strong>언제 쓰나:</strong> {tech.whenToUse}
+                  </p>
+                  <div className="tech-meta-row">
+                    {techSource && (
+                      <a
+                        href={techSource.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="tech-src-link"
+                      >
+                        원문: {techSource.organization}
+                        <span className="sr-only"> (새 탭에서 열림)</span>
+                      </a>
+                    )}
+                    {otherStations.map((otherId) => {
+                      const target = STATION_BY_ID.get(otherId);
+                      if (!target) return null;
+                      return (
+                        <button
+                          key={otherId}
+                          type="button"
+                          className="station-jump-pill"
+                          onClick={() => onSelectStation(otherId, tech.id)}
+                        >
+                          {target.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </div>
 
       {/* 선행 / 후속 관계 */}
       <div className="detail-section">
-        <h3>선행 역 · 후속 역 이동</h3>
-        <div className="kv-box">
-          <span className="kv-label">선행 역 (먼저 알면 좋은 곳)</span>
-          <div className="link-pills">
-            {station.prerequisites.length === 0 ? (
-              <span style={{ fontSize: '0.82rem', color: 'var(--ink-muted)' }}>
-                가장 첫 출발 역입니다.
-              </span>
-            ) : (
-              station.prerequisites.map((id) => {
-                const pre = STATION_BY_ID.get(id);
-                if (!pre) return null;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    className="station-jump-pill"
-                    onClick={() => onSelectStation(id, null)}
-                  >
-                    ← {pre.order}. {pre.name}
-                  </button>
-                );
-              })
-            )}
-          </div>
-          <span className="kv-label" style={{ marginTop: '0.6rem' }}>
-            후속 역 (다음으로 이어지는 곳)
-          </span>
-          <div className="link-pills">
-            {station.nextStations.map((id) => {
-              const nxt = STATION_BY_ID.get(id);
-              if (!nxt) return null;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className="station-jump-pill"
-                  onClick={() => onSelectStation(id, null)}
-                >
-                  {nxt.order}. {nxt.name} →
-                </button>
-              );
-            })}
-          </div>
+        <h3>앞뒤로 이어지는 분야</h3>
+        <div className="link-pills">
+          {station.prerequisites.map((id) => {
+            const pre = STATION_BY_ID.get(id);
+            if (!pre) return null;
+            return (
+              <button
+                key={`pre-${id}`}
+                type="button"
+                className="station-jump-pill"
+                onClick={() => onSelectStation(id, null)}
+              >
+                ← 선행: {pre.name}
+              </button>
+            );
+          })}
+          {station.nextStations.map((id) => {
+            const nxt = STATION_BY_ID.get(id);
+            if (!nxt) return null;
+            return (
+              <button
+                key={`nxt-${id}`}
+                type="button"
+                className="station-jump-pill"
+                onClick={() => onSelectStation(id, null)}
+              >
+                후속: {nxt.name} →
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* 공식 출처 및 최종 확인일 */}
+      {/* 공식 출처 */}
       <div className="detail-section">
         <h3>공식 출처와 확인일</h3>
         <ul className="source-list">
@@ -370,7 +394,7 @@ export function StationDetail({
                 <span className="sr-only"> (새 탭에서 열림)</span>
               </a>
               <div className="source-meta">
-                {src.organization} · 최종 확인일: {src.lastVerifiedAt}
+                {src.organization} · 확인일 {src.lastVerifiedAt}
               </div>
             </li>
           ))}

@@ -24,9 +24,14 @@ export const DEFAULT_URL_STATE: AtlasUrlState = {
 const VALID_TIERS = new Set<string>(['all', 'essential', 'important', 'advanced']);
 const VALID_VIEWS = new Set<string>(['map', 'stages', 'catalog', 'sources']);
 
-/** URL 쿼리 문자열에서 안전한 선택 상태를 복원한다 (알 수 없는 값은 기본값으로 폴백). */
-export function parseUrlState(search: string): AtlasUrlState {
-  const params = new URLSearchParams(search);
+/** 쿼리 문자열(`?...`) 또는 해시 상태(`#?...` / `#goal=...`)에서 안전한 선택 상태를 복원한다. */
+export function parseUrlState(rawInput: string): AtlasUrlState {
+  const trimmed = rawInput.trim();
+  const queryLike = trimmed.startsWith('#')
+    ? trimmed.slice(1).replace(/^\?/, '')
+    : trimmed.replace(/^\?/, '');
+
+  const params = new URLSearchParams(queryLike);
   const rawGoal = params.get('goal') ?? '';
   const goalId = GOAL_BY_ID.has(rawGoal) ? rawGoal : DEFAULT_URL_STATE.goalId;
 
@@ -46,7 +51,9 @@ export function parseUrlState(search: string): AtlasUrlState {
   const rawTech = params.get('tech') ?? '';
   const techId = rawTech && TECH_BY_ID.has(rawTech) ? rawTech : null;
 
-  const query = (params.get('q') ?? '').slice(0, 120);
+  const query = Array.from(params.get('q') ?? '')
+    .slice(0, 120)
+    .join('');
 
   return { goalId, stationId, tier, query, view, techId };
 }
@@ -61,4 +68,50 @@ export function serializeUrlState(state: AtlasUrlState): string {
   if (state.view !== 'map') params.set('view', state.view);
   if (state.techId) params.set('tech', state.techId);
   return `?${params.toString()}`;
+}
+
+/** 현재 브라우저 위치에서 file:// 해시와 http(s) 쿼리를 안전하게 읽는다. */
+export function readStateFromLocation(
+  loc?: Pick<Location, 'protocol' | 'search' | 'hash'>,
+): AtlasUrlState {
+  const target = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
+  if (!target) return DEFAULT_URL_STATE;
+  if (target.protocol === 'file:') {
+    return target.hash && target.hash.includes('=')
+      ? parseUrlState(target.hash)
+      : DEFAULT_URL_STATE;
+  }
+  if (target.search) {
+    return parseUrlState(target.search);
+  }
+  if (target.hash && target.hash.includes('=')) {
+    return parseUrlState(target.hash);
+  }
+  return DEFAULT_URL_STATE;
+}
+
+/**
+ * hashchange 이벤트에서 앱 상태 해시(`=` 포함)만 선별 파싱한다.
+ * `#main-content` 같은 문서 내 앵커 해시는 null을 반환해 현재 상태를 유지한다.
+ */
+export function tryParseHashState(hash: string): AtlasUrlState | null {
+  if (!hash || !hash.includes('=')) return null;
+  return parseUrlState(hash);
+}
+
+/**
+ * 공유 링크 문자열 생성:
+ * - http(s): origin + pathname + ?query
+ * - file:// 로컬 파일 모드: 사적 로컬 경로(/home/..., C:\...)를 절대 포함하지 않고 상대 쿼리 문자열만 반환!
+ */
+export function buildSafeShareLink(
+  state: AtlasUrlState,
+  loc?: Pick<Location, 'protocol' | 'origin' | 'pathname'>,
+): { shareText: string; isLocalFile: boolean } {
+  const qs = serializeUrlState(state);
+  const target = loc ?? (typeof window !== 'undefined' ? window.location : undefined);
+  if (!target || target.protocol === 'file:' || target.origin === 'null') {
+    return { shareText: qs, isLocalFile: true };
+  }
+  return { shareText: `${target.origin}${target.pathname}${qs}`, isLocalFile: false };
 }

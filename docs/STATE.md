@@ -11,7 +11,7 @@
   - 17개 분야·12단계 학습 순서·필수/중요/심화·중복 제거 단일 기술 카탈로그·정방향/역방향 목표 경로·공식 출처 레지스트리를 단일 데이터 원본으로 분리
   - 문헌 근거([start-context.json](start-context.json))와 미검증 사용성 가설([architecture-and-research.md](design/architecture-and-research.md))을 구분 기록
   - 주간 출처 갱신 절차는 [OPERATIONS.md](OPERATIONS.md)에 정의(중복 스케줄러 미등록, 실패·오류 시 기존 공개본 보존)
-- 완료/미완료: 공개 저장소(`main` `46906e2d`)·Project(#27)·`gon-workflow ready`·`implementation-ready`·웹 MVP 구현·데이터/주간갱신/PC·모바일 브라우저 검증·사전 이종 리뷰 반영 완료 / 검토용 Draft PR 제출 및 소유자 확인 대기(병합·운영 배포 미수행)
+- 완료/미완료: 공개 저장소(`main` `46906e2d`)·Project(#27)·Draft PR #2(1차 `131ba8c0` + 후속 350개 세분화·UI 개편·단일 HTML 검증) 완료 / 소유자 시안 확인·최종 독립 판정·병합 승인 대기(병합·운영 배포 미수행)
 - 실패한 시도: `gon-workflow start`가 중앙 `github_setup.py`의 `gh project list` `--closed` 누락 버그로 중단됨 → 승인(안 B) 하에 Atlas 범위 내 보완 완료 후 `gon-workflow ready` 정식 통과
-- 검증 근거: `npm run verify:data && npm run typecheck && npm run test && npm run build` (3파일 12건 통과, `npm audit` 0건), 동적 `127.0.0.1` `/ai-dev-atlas/` PC·모바일 실브라우저 검증 통과, 사전 이종 리뷰(`claude-sonnet-5-5-high`, `useG1Credits:false`) B1+M1~M7 반영, `.project-atlas` 미생성(`DIR_NOT_FOUND`) 확인, 실제 사용자 시험 `NOT_RUN`
-- 다음 행동: Draft PR 원격 CI 통과 확인 후 소유자 시안 검토 및 병합·배포 승인 대기
+- 검증 근거: `npm run verify:data && npm run typecheck && npm run test && npm run build` (3파일 12건, `npm audit` 0건), `file://` 단일 HTML 및 동적 `127.0.0.1` 실브라우저(PC 1440×900·모바일 390×844) 통과, 사전 이종 리뷰(`claude-sonnet-5-5-high`, `useG1Credits:false`) B1+M1~M7 반영 및 후속 변경분 재검토, `.project-atlas` 미생성(`DIR_NOT_FOUND`), 실제 사용자 시험 `NOT_RUN`
+- 다음 행동: Draft PR #2 최신 CI 확인 후 소유자 시안 검토 및 최종 독립 리뷰·병합 여부 결정 대기

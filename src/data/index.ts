@@ -2,25 +2,56 @@ import type { AtlasDataset, ImportanceTier, Station, TechnologyItem } from '../t
 import { GOAL_PATHS } from './goals';
 import { TRANSIT_LINES } from './lines';
 import { CHANGE_LOG, SOURCE_REGISTRY } from './sources';
-import { LEARNING_STAGES } from './stages';
+import { CORE_PRIORITIES, GROWTH_STAGES, LEARNING_STAGES } from './stages';
 import { STATIONS_PART_1 } from './stations-part1';
 import { STATIONS_PART_2 } from './stations-part2';
-import { CORE_TECHNOLOGIES } from './technologies-core';
-import { OPS_TECHNOLOGIES } from './technologies-ops';
+import { CATALOG_BUILD } from './tech/catalog-build';
+import { CATALOG_FOUNDATION } from './tech/catalog-foundation';
+import { CATALOG_QUALITY_OPS } from './tech/catalog-quality-ops';
+import { CATALOG_SCALE } from './tech/catalog-scale';
 
-export { GOAL_PATHS, TRANSIT_LINES, CHANGE_LOG, SOURCE_REGISTRY, LEARNING_STAGES };
+export {
+  GOAL_PATHS,
+  TRANSIT_LINES,
+  CHANGE_LOG,
+  SOURCE_REGISTRY,
+  LEARNING_STAGES,
+  CORE_PRIORITIES,
+  GROWTH_STAGES,
+};
 
-export const STATIONS: Station[] = [...STATIONS_PART_1, ...STATIONS_PART_2];
-export const TECHNOLOGIES: TechnologyItem[] = [...CORE_TECHNOLOGIES, ...OPS_TECHNOLOGIES];
+export const TECHNOLOGIES: TechnologyItem[] = [
+  ...CATALOG_FOUNDATION,
+  ...CATALOG_BUILD,
+  ...CATALOG_QUALITY_OPS,
+  ...CATALOG_SCALE,
+];
+
+// 단일 카탈로그(tech.stationIds)를 기준으로 각 역의 techIds를 자동 동기화해 양방향 정합성 보장
+const techIdsByStation = new Map<string, string[]>();
+for (const tech of TECHNOLOGIES) {
+  for (const sid of tech.stationIds) {
+    const list = techIdsByStation.get(sid) ?? [];
+    list.push(tech.id);
+    techIdsByStation.set(sid, list);
+  }
+}
+
+export const STATIONS: Station[] = [...STATIONS_PART_1, ...STATIONS_PART_2].map((station) => ({
+  ...station,
+  techIds: techIdsByStation.get(station.id) ?? [],
+}));
 
 export const ATLAS_DATA: AtlasDataset = {
-  version: '0.1.0',
+  version: '0.2.0',
   lastUpdatedAt: '2026-12-24',
   lines: TRANSIT_LINES,
   stations: STATIONS,
   technologies: TECHNOLOGIES,
   goals: GOAL_PATHS,
   stages: LEARNING_STAGES,
+  corePriorities: CORE_PRIORITIES,
+  growthStages: GROWTH_STAGES,
   sources: SOURCE_REGISTRY,
   changeLog: CHANGE_LOG,
 };
@@ -36,6 +67,7 @@ export const TECH_BY_ID: ReadonlyMap<string, TechnologyItem> = new Map(
 export const LINE_BY_ID = new Map(TRANSIT_LINES.map((line) => [line.id, line]));
 export const SOURCE_BY_ID = new Map(SOURCE_REGISTRY.map((source) => [source.id, source]));
 export const GOAL_BY_ID = new Map(GOAL_PATHS.map((goal) => [goal.id, goal]));
+export const PRIORITY_BY_ID = new Map(CORE_PRIORITIES.map((p) => [p.id, p]));
 
 export const TIER_META: Record<
   ImportanceTier,
@@ -58,13 +90,21 @@ export const TIER_META: Record<
   },
 };
 
-/** 역에 연결된 단일 정의 기술 목록을 조회 */
+/** 역에 연결된 단일 정의 기술 목록을 조회 (대표 featured 항목 우선 정렬) */
 export function getStationTechnologies(stationId: string): TechnologyItem[] {
   const station = STATION_BY_ID.get(stationId);
   if (!station) return [];
+  const featuredRank = new Map(station.featuredTechIds.map((id, i) => [id, i]));
   return station.techIds
     .map((id) => TECH_BY_ID.get(id))
-    .filter((item): item is TechnologyItem => item !== undefined);
+    .filter((item): item is TechnologyItem => item !== undefined)
+    .sort((a, b) => {
+      const ra = featuredRank.get(a.id) ?? 999;
+      const rb = featuredRank.get(b.id) ?? 999;
+      if (ra !== rb) return ra - rb;
+      if (a.kind !== b.kind) return a.kind === 'principle' ? -1 : 1;
+      return 0;
+    });
 }
 
 /** 한국어·영문·약칭 통합 검색 (분야 역과 개별 기술/도구 동시 매칭) */
@@ -85,6 +125,7 @@ export function searchAtlas(
       !normalized ||
       tech.name.toLowerCase().includes(normalized) ||
       tech.summary.toLowerCase().includes(normalized) ||
+      tech.whenToUse.toLowerCase().includes(normalized) ||
       tech.aliases.some((alias) => alias.toLowerCase().includes(normalized));
 
     if (matchesQuery) {

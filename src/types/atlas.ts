@@ -47,7 +47,7 @@ export interface Station {
   /** 12단계 학습 순서 매핑 (1~12) */
   stageNumber: number;
   tier: ImportanceTier;
-  /** 환승 노선도 SVG 논리 좌표 (viewBox 0 0 1120 620 기준) */
+  /** 환승 노선도 SVG 논리 좌표 (viewBox 0 0 980 490 기준) */
   x: number;
   y: number;
   /** 쉬운 한 문장 요약 */
@@ -68,7 +68,9 @@ export interface Station {
   prerequisites: string[];
   /** 후속 역 ID */
   nextStations: string[];
-  /** 연결된 단일 정의 기술 ID 목록 */
+  /** 역 상세 첫 화면에 우선 강조할 대표 기술 ID (나머지는 펼치기/탐색 시 노출) */
+  featuredTechIds: string[];
+  /** 이 역에 연결된 전체 단일 정의 기술 ID (단일 카탈로그에서 자동 동기화) */
   techIds: string[];
   /** 연결된 공식 출처 ID 목록 */
   sourceIds: string[];
@@ -78,14 +80,20 @@ export interface Station {
 export interface TechnologyItem {
   id: string;
   name: string;
+  /** 동일 개념의 번역·영문 약칭만 포함 (서로 다른 기술 혼입 금지) */
   aliases: string[];
   kind: TechKind;
   tier: ImportanceTier;
+  /** 이해하기 쉬운 한 줄 뜻 */
   summary: string;
-  /** 원리 대비 도구 선택 가이드 (특정 제품 전부 필수 오해 방지) */
+  /** 어느 문제에서 쓰는지 */
+  whenToUse: string;
+  /** 원리 대비 선택 도구 안내 */
   selectionNote: string;
-  /** 이 기술이 쓰이는 분야 역 ID 목록 (다중 단계 연결 허용) */
+  /** 이 기술이 쓰이는 분야 역 ID 목록 */
   stationIds: string[];
+  /** 신뢰할 수 있는 공식 원문 출처 ID */
+  sourceId: string;
 }
 
 export interface GoalStep {
@@ -121,6 +129,28 @@ export interface LearningStage {
   goalSummary: string;
   rationale: string;
   stationIds: string[];
+  /** 이 단계와 맞물리는 핵심 15개 우선순위 ID */
+  priorityIds: string[];
+}
+
+/** 핵심 15개 우선순위 주제 */
+export interface CorePriority {
+  id: string;
+  rank: number;
+  title: string;
+  summary: string;
+  stageNumber: number;
+  stationId: string;
+  techId: string;
+}
+
+/** 학습자 성장 7단계 (공인 척도가 아닌 선택 학습 가이드) */
+export interface GrowthStage {
+  level: number;
+  title: string;
+  focus: string;
+  recommendedStages: number[];
+  keyStationIds: string[];
 }
 
 /** 공식 출처 레지스트리 항목 */
@@ -153,6 +183,8 @@ export interface AtlasDataset {
   technologies: TechnologyItem[];
   goals: GoalPath[];
   stages: LearningStage[];
+  corePriorities: CorePriority[];
+  growthStages: GrowthStage[];
   sources: SourceRecord[];
   changeLog: ChangeLogEntry[];
 }

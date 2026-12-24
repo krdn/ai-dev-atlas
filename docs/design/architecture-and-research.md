@@ -38,14 +38,40 @@
 ## 3. 정보 구조와 데이터 모델
 
 - **단일 원본 (`src/data/`)**:
-  - `domains.ts`: 17개 분야 역(Station) 정의 — 좌표(환승 노선도 그리드), 12단계 학습 순서 매핑, 중요도(`essential`/`important`/`advanced`), 한 문장 쉬운 개념, 만드는 산출물과 다음 단계가 필요한 이유, 가상 동네 행사 신청 앱 예시, 사람 판단 vs AI 위임, 1문항 자가 실습(정답·성공 증거·선택지별 오답 피드백), 선행·후속 역 ID, 연결 기술 ID, 공식 출처 ID.
-  - `technologies.ts`: 17개 분야 세부 기술과 예시 도구를 **중복 없이 단일 ID로 1회 정의**하고, 여러 분야 역에서 `techIds`로 참조. 각 항목에 `kind: 'principle' | 'tool'` 구분을 두어 원리와 선택지 도구를 명확히 분리.
-  - `goals.ts`: 5개 목표 경로 — 정방향 제작 3종(`첫 웹 서비스 만들기`, `AI 도우미 만들기`, `운영 품질·신뢰성 다지기`) + 역방향 장애 복구 2종(`사고 복구: 신청이 두 번 저장됐다`, `사고 복구: 배포 직후 502/응답 지연 발생`). 각 경로는 단계별 역 순서, 현재 단계별 역할(원인 재현/근본 수정/재발 방지/운영 검증), 원래 제작 단계 연결을 포함.
-  - `stages.ts`: 12단계 학습 순서와 핵심 우선순위 맥락(기초 뼈대 → 안전장치 → 운영·확장)을 17개 분야와 1:N 매핑.
-  - `sources.ts`: 공식 출처 레지스트리(ID, 기관, 제목, HTTPS URL, 최종 확인일, 영향 분야/경로)와 변경 이력(`changeLog`).
+  - `stations-part1.ts` / `stations-part2.ts`: 17개 분야 역(Station) 정의 — 고정 환승 노선도 좌표(`viewBox 0 0 940 476`), 12단계 학습 순서 매핑, 중요도(`essential`/`important`/`advanced`), 한 문장 쉬운 개념, 만드는 산출물과 다음 단계가 필요한 이유, 가상 동네 행사 신청 앱 예시, 사람 판단 vs AI 위임, 1문항 자가 실습(정답·성공 증거·선택지별 오답 피드백), 대표 기술 5종(`featuredTechIds`), 선행·후속 역 ID, 공식 출처 ID.
+  - `tech/catalog-*.ts`: 17개 분야 세부 개념과 예시 도구를 **서로 다른 기술끼리 뭉뚱그리지 않고 개별 1건씩 정의(총 350건: 핵심 원리 211건 + 선택 도구 139건)**. 같은 개념의 번역·영문 약칭만 `aliases`로 묶고, 여러 분야에 걸친 기술(`Zod`, `Docker`, `Playwright`, `Langfuse`, `TypeScript` 등)은 1회만 정의해 `stationIds`로 교차 연결한다. 모든 항목에 한 줄 뜻(`summary`), 사용 문제(`whenToUse`), 원리/선택 도구 구분(`kind`), 공식 원문 출처(`sourceId`)를 포함한다.
+  - `goals.ts`: 5개 일상어 목표 경로 — 정방향 3종(`첫 서비스 만들기`, `AI 도우미 만들기`, `자동화·보안 갖추기`) + 역방향 사고 복구 2종(`신청이 두 번 됐어요`, `배포 후 502가 나요`). 특히 `신청이 두 번 됐어요` 경로에는 방어 계층을 직접 켜고 끄며 2회 요청 결과를 비교하는 미니 실험(`DuplicateSignupMiniLab`)을 결합.
+  - `stages.ts`: **12단계 추천 순서**, **핵심 15개 우선순위**(컨텍스트·명세·시스템 설계·에이전트 조율·AI 평가·테스트 자동화·관측·SRE·보안/가드레일·CI/CD·트랜잭션·재해복구·MCP/Skills·LLMOps·IaC), **학습자 성장 7단계**(공인 척도가 아닌 선택 학습 가이드 명시) 통합.
+  - `sources.ts`: 공식 HTTPS 출처 21건 레지스트리와 변경 이력(`changeLog`).
+
+### 3.1 카탈로그 세분화 전·후 분야별 수 및 통합 근거
+
+- **이전(`131ba8c0`)**: 85건 — 서로 다른 선택 도구(예: React·Vue·Svelte·Next.js·Nuxt 등)를 한 항목에 묶어 표기해 개별 기술의 뜻과 사용 맥락을 구분하기 어려웠음.
+- **이후**: **총 350건(원리 211건 + 선택 도구 139건)** — 서로 다른 기술은 전부 분리하고, 동일 개념의 번역·약칭만 별칭으로 통합. 중복 기술은 단일 ID로 1회 정의해 관련 역에 다중 연결(아래 분야별 수는 교차 연결 포함).
+
+| 분야 | 이전 (`131ba8c0`) | 이후 (세분화) | 주요 보완 내용 |
+| --- | ---: | ---: | --- |
+| 1. AI 기본기 | 11 | 28 | LLM·토큰·컨텍스트·명세·구조화 출력·환각·Few-shot·추론 강도·라우팅·Evals·버전·멀티모달·로컬 모델 + 개별 AI 도구 10종 분리 |
+| 2. 조사·기획 | 8 | 13 | 심층 조사·문제/시장/여정·MVP·PRD·사용자 스토리/인수 조건·KPI·타당성/위험/비용·PoC·로드맵 개별 분리 |
+| 3. 설계 | 8 | 24 | 모놀리스·클린·SOLID·패턴·DDD·이벤트·MSA·API·ERD·상태 기계·시퀀스·C4·ADR/RFC·위협 모델링 + Mermaid·Excalidraw·Draw.io·PlantUML·Figma·OpenAPI·Swagger·dbdiagram.io 분리 |
+| 4. 환경 | 6 | 33 | Linux·셸·SSH·Git·GitHub·브랜치/PR·Worktree·merge/rebase·bisect·커밋 규칙·SemVer·lockfile·.env·Dev Container·모노레포 + VS Code·gh·Node.js·npm·pnpm·Cargo·uv·Docker·tmux·Orca 분리 |
+| 5. 프론트 | 9 | 58 | HTML/CSS/JS/TS·Design Token·Component Library·IA·라우팅·상태·서버 상태·폼·Zod·시각화·WS/SSE·반응형·WCAG/ARIA·코드 분할·SEO/SSR/SSG + React·Vue·Svelte·Next.js·Nuxt·Vite·Tailwind·CSS Modules·shadcn/ui·Radix UI·Zustand·Redux Toolkit·TanStack Query·React Hook Form·React Router·ECharts·D3.js·Recharts·Lightweight Charts·React Native·Flutter·Tauri·Electron 분리 |
+| 6. 백엔드 | 13 | 59 | HTTP/REST·JSON Schema·Serde·Async/Await/Event Loop·Thread/Mutex/Lock·세션/JWT/OAuth2/OIDC·RBAC/ABAC·검증·멱등성·재시도/회로차단기·Rate Limit·캐시·Cron/systemd Timer·큐·gRPC·GraphQL·웹훅·SDK + Python/Rust/Go/Express/Fastify/FastAPI/Axum/RabbitMQ/Kafka/NATS 분리 |
+| 7. 데이터 | 11 | 30 | SQL·스키마/UNIQUE·인덱스·ACID·마이그레이션·EXPLAIN·백업/복원·복제·ETL/ELT·품질·Time Series DB·Vector DB + SQLite/PostgreSQL/MySQL/Redis/Prisma/Drizzle/SQLx 분리 |
+| 8. 에이전트 | 10 | 31 | 워크플로 vs 에이전트·오케스트레이션·도구 호출·MCP/MCP Server·Skills/AGENTS.md/Hooks·분해/인계·RAG·HITL/가드레일·샌드박스·관측·브라우저 자동화·A2A + Codex SDK·OpenAI Agents SDK·Claude Agent SDK·LangGraph·LangChain·Google ADK·CrewAI·n8n·Dify·Playwright 분리 |
+| 9. 테스트 | 8 | 37 | 단위·통합·E2E·API/계약·회귀·스모크·시각·접근성·성능/부하·보안·속성 기반·Mock/Fixture·TDD/BDD·커버리지·카오스·UAT·AI Evals + Vitest·Jest·pytest·cargo test·Playwright·Cypress·Postman·Bruno·curl·k6·Locust·Storybook·Chromatic·Promptfoo·Langfuse 분리 |
+| 10. 리뷰·보안 | 13 | 49 | 독립 리뷰·정적 분석·의존성·비밀 탐지·SAST/DAST·OWASP/ASVS·시크릿·IAM·TLS·CORS·CSP·SBOM·프롬프트 주입·감사 로그·PII + ESLint·Biome·Prettier·Clippy·Ruff·SonarQube·CodeQL·Dependabot·Renovate·Trivy·Infisical·Vault 분리 |
+| 11. CI/CD | 7 | 23 | CI·CD·GitHub Actions·빌드/산출물/레지스트리·릴리스/브랜치 보호·GitOps·기능 플래그·롤백 분리 |
+| 12. 배포 | 10 | 59 | Docker·Compose·Bind Mount·systemd·네트워크/DNS·UFW·nftables·리버스 프록시(Nginx/Caddy/Traefik)·Let's Encrypt·WireGuard·Tailscale·Ubuntu·Debian·환경 분리·로드밸런서·AWS·GCP·Azure·IaC·Terraform·OpenTofu·Ansible·Kubernetes·K3s·Helm·블루그린/카나리/HA 분리 |
+| 13. 운영 | 6 | 29 | 구조화 로그·메트릭·트레이스·헬스체크·알림/대시보드·APM·SLI/SLO/SLA·Log Rotation·용량·합성 모니터링 + OpenTelemetry·Prometheus·Grafana·Loki·Elasticsearch·Tempo·Jaeger·Sentry·Uptime Kuma·Slack·Telegram·Discord·Langfuse 분리 |
+| 14. 복구 | 10 | 21 | 사고 대응·RCA·런북·사후 분석·백업 복원 훈련·DR/RTO/RPO·안전 정지/Kill Switch·장애 전환/정상 종료·데이터 대사·자동 복구 분리 |
+| 15. 최적화 | 11 | 31 | 프로파일링·CPU/메모리·압축/CDN·자원 제한/확장·토큰 예산·비용 대비 성공률·프롬프트 캐싱·배치·FinOps 분리 |
+| 16. AI 제품 | 13 | 37 | AI API/스트리밍·청킹·하이브리드 검색/재정렬·GraphRAG·OCR·STT/TTS·근거 연결·AI 심사/Golden Set·파인튜닝/LoRA/QLoRA·양자화/서빙·LLMOps/MLOps 분리 |
+| 17. 프로젝트 관리 | 6 | 19 | 애자일/칸반·이슈/우선순위/의존관계·문서/지식·DoD·거버넌스·회고·기술 부채·라이선스·서비스 종료 분리 |
+
 - **상태와 영속성**:
-  - 진척 상태(완료 역·실습 정답 기록): `localStorage`에 경로/역별로 저장하고 새로고침 시 복원.
-  - 선택 상태 공유: URL 쿼리(`?goal=...&station=...&tier=...&q=...&view=...`) 동기화 및 공유 링크 복사 버튼 제공.
+  - 진척 상태(완료 역·실습 정답 기록): `localStorage`에 안전 격리(`try/catch`) 저장·복원, 차단 브라우저 시 경고 안내.
+  - 선택 상태 공유: `http(s)`에서는 `?goal=...` 쿼리 공유, `file://` 로컬 파일 모드에서는 `#goal=...` 해시 동기화 및 로컬 파일 경로를 제외한 상대 선택 상태만 복사해 사적 경로 유출을 원천 차단.
 
 ## 4. TIER_1 경계 판정
 

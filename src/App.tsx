@@ -23,52 +23,92 @@ import {
 import {
   type AtlasUrlState,
   type AtlasViewMode,
-  parseUrlState,
+  buildSafeShareLink,
+  readStateFromLocation,
   serializeUrlState,
+  tryParseHashState,
 } from './utils/urlState';
 
 export function App() {
-  const [urlState, setUrlState] = useState<AtlasUrlState>(() =>
-    parseUrlState(typeof window !== 'undefined' ? window.location.search : ''),
-  );
+  const [urlState, setUrlState] = useState<AtlasUrlState>(() => readStateFromLocation());
   const initialLoad = useMemo(() => loadProgress(), []);
   const [progress, setProgress] = useState<AtlasProgressState>(initialLoad.state);
   const [storageNotice, setStorageNotice] = useState<string | null>(() =>
     initialLoad.incompatibleVersion
-      ? '상위 버전의 진척 데이터가 감지되어 기존 저장본을 덮어쓰지 않습니다.'
+      ? '상위 버전 진척 데이터가 있어 기존 저장본을 덮어쓰지 않습니다.'
       : !initialLoad.storageAvailable
-        ? '브라우저 저장소가 제한되어 진척이 이 세션에만 유지됩니다.'
+        ? '브라우저 저장소가 제한되어 진척이 이 화면에만 임시 유지됩니다.'
         : null,
   );
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const shareTimerRef = useRef<number | null>(null);
+  const lastWrittenHashRef = useRef<string | null>(null);
 
-  // 선택 상태가 바뀔 때 주소창 쿼리를 상대 경로·해시 보존 방식으로 동기화
+  // http(s)에서는 쿼리 replaceState, file://에서는 replaceState 우선 + 자체 기록 해시 무시로 입력/뒤로가기 보존
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const nextSearch = serializeUrlState(urlState);
-    if (window.location.search !== nextSearch) {
-      window.history.replaceState(
-        null,
-        '',
-        `${window.location.pathname}${nextSearch}${window.location.hash}`,
-      );
+    try {
+      if (window.location.protocol === 'file:') {
+        const nextHash = `#${nextSearch.slice(1)}`;
+        if (window.location.hash !== nextHash) {
+          lastWrittenHashRef.current = nextHash;
+          try {
+            window.history.replaceState(null, '', nextHash);
+          } catch {
+            window.location.hash = nextHash;
+          }
+        }
+      } else if (window.location.search !== nextSearch) {
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${nextSearch}${window.location.hash}`,
+        );
+      }
+    } catch {
+      // 일부 제한된 샌드박스/로컬 파일 환경에서 주소 갱신이 막혀도 화면은 정상 동작
     }
   }, [urlState]);
 
   useEffect(() => {
-    const onPopState = () => setUrlState(parseUrlState(window.location.search));
+    const onPopState = () => {
+      if (window.location.protocol === 'file:') {
+        const parsed = tryParseHashState(window.location.hash);
+        if (!parsed) return;
+        setUrlState((prev) =>
+          serializeUrlState(prev) === serializeUrlState(parsed) ? prev : parsed,
+        );
+        return;
+      }
+      setUrlState(readStateFromLocation());
+    };
+    const onHashChange = () => {
+      if (window.location.hash === lastWrittenHashRef.current) {
+        lastWrittenHashRef.current = null;
+        return;
+      }
+      // #main-content 같은 일반 앵커 해시는 현재 선택 상태를 초기화하지 않고 무시
+      const parsed = tryParseHashState(window.location.hash);
+      if (!parsed) return;
+      setUrlState((prev) =>
+        serializeUrlState(prev) === serializeUrlState(parsed) ? prev : parsed,
+      );
+    };
     window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, []);
 
-  // 학습 진척 localStorage 자동 저장 (상위 호환 버전 감지 시 덮어쓰지 않음)
   useEffect(() => {
     if (initialLoad.incompatibleVersion) return;
     const ok = saveProgress(progress);
     if (!ok) {
-      setStorageNotice('브라우저 저장소가 제한되어 진척이 이 세션에만 유지됩니다.');
+      setStorageNotice('브라우저 저장소가 제한되어 진척이 이 화면에만 임시 유지됩니다.');
     }
   }, [progress, initialLoad.incompatibleVersion]);
 
@@ -137,10 +177,7 @@ export function App() {
       const nextStations = exists
         ? prev.completedStations.filter((id) => id !== stationId)
         : [...prev.completedStations, stationId];
-      return {
-        ...prev,
-        completedStations: nextStations,
-      };
+      return { ...prev, completedStations: nextStations };
     });
   };
 
@@ -162,25 +199,32 @@ export function App() {
   };
 
   const handleCopyShareLink = async () => {
-    const qs = serializeUrlState(urlState);
-    const shareUrl = `${window.location.origin}${window.location.pathname}${qs}`;
-    if (shareTimerRef.current !== null) {
-      window.clearTimeout(shareTimerRef.current);
-    }
+    const { shareText, isLocalFile } = buildSafeShareLink(urlState);
+    let message: string;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(shareUrl);
-        setShareFeedback('현재 선택 상태 링크를 클립보드에 복사했습니다.');
+        await navigator.clipboard.writeText(shareText);
+        message = isLocalFile
+          ? `로컬 파일 경로를 제외하고 선택 상태(${shareText})만 복사했습니다. 웹 주소 뒤에 붙여 공유하세요.`
+          : '현재 선택 상태 링크를 복사했습니다.';
       } else {
-        setShareFeedback(`클립보드 자동 복사가 지원되지 않습니다. 주소창 링크를 직접 복사하세요 (${qs}).`);
+        message = isLocalFile
+          ? `로컬 파일 모드: 경로 없이 선택 상태(${shareText})만 공유하세요.`
+          : `자동 복사가 제한되어 있습니다. 주소창 링크(${shareText})를 복사하세요.`;
       }
     } catch {
-      setShareFeedback(`클립보드 복사에 실패했습니다. 주소창 링크를 직접 복사하세요 (${qs}).`);
+      message = isLocalFile
+        ? `로컬 파일 모드: 경로 없이 선택 상태(${shareText})만 공유하세요.`
+        : `복사에 실패했습니다. 상태 값(${shareText})을 직접 복사하세요.`;
+    }
+    setShareFeedback(message);
+    if (shareTimerRef.current !== null) {
+      window.clearTimeout(shareTimerRef.current);
     }
     shareTimerRef.current = window.setTimeout(() => {
       setShareFeedback(null);
       shareTimerRef.current = null;
-    }, 4000);
+    }, 4500);
   };
 
   const handleResetProgress = () => {
@@ -200,67 +244,17 @@ export function App() {
         본문으로 바로 가기
       </a>
 
-      {/* 상단 컴팩트 마스트헤드 */}
-      <header className="masthead">
-        <div className="brand-group">
-          <div className="brand-title-row">
-            <h1 className="brand-title">AI Dev Atlas</h1>
-            <span className="brand-tag">17개 분야 · 12단계 · 정방향/역방향 학습 지도</span>
-          </div>
-          <p className="brand-subtitle">
-            목표·선행 지식·실패 원인·검증 증거를 환승 노선도로 연결합니다. 회원가입·API 키 없이
-            브라우저에서 바로 실행됩니다.
-          </p>
-        </div>
-
-        <div className="masthead-actions">
-          <span className="progress-pill" aria-live="polite">
-            전체 진척 {progress.completedStations.length}/{STATIONS.length}역 · 현재 경로{' '}
-            {activeGoalCompletedCount}/{activeGoal.steps.length}
-          </span>
-          <button type="button" className="btn btn-primary btn-sm" onClick={handleStartTodayTask}>
-            오늘 할 일 하나 시작
-          </button>
-          <button type="button" className="btn btn-sm" onClick={handleCopyShareLink}>
-            선택 링크 복사
-          </button>
-          {progress.completedStations.length > 0 && (
-            <>
-              <button type="button" className="btn btn-sm" onClick={handleResetProgress}>
-                {confirmReset ? '정말 진척 초기화' : '진척 초기화'}
-              </button>
-              {confirmReset && (
-                <button
-                  type="button"
-                  className="btn btn-sm btn-ghost"
-                  onClick={() => setConfirmReset(false)}
-                >
-                  취소
-                </button>
-              )}
-            </>
-          )}
-        </div>
-        <div role="status" aria-live="polite" style={{ width: '100%' }}>
-          {shareFeedback && <div className="share-toast">{shareFeedback}</div>}
-          {storageNotice && (
-            <div style={{ fontSize: '0.8rem', color: 'var(--accent-warn)', fontWeight: 600 }}>
-              {storageNotice}
-            </div>
-          )}
-        </div>
-      </header>
-
-      {/* 뷰 전환 · 검색 · 중요도 필터 · 목표 스위처 */}
-      <section className="control-strip" aria-label="탐색 및 필터 제어">
-        <div className="nav-and-search">
+      {/* 한 줄의 간결한 상단 헤더 */}
+      <header className="topbar">
+        <div className="topbar-left">
+          <h1 className="brand-title">AI Dev Atlas</h1>
           <nav className="view-tabs" aria-label="보기 전환">
             {(
               [
-                { id: 'map', label: '환승 노선도' },
-                { id: 'stages', label: '12단계 순서·우선순위' },
-                { id: 'catalog', label: `전체 기술 (${ATLAS_DATA.technologies.length})` },
-                { id: 'sources', label: `공식 출처·갱신 (${ATLAS_DATA.sources.length})` },
+                { id: 'map', label: '노선도' },
+                { id: 'stages', label: '12단계·우선순위' },
+                { id: 'catalog', label: `기술 사전 (${ATLAS_DATA.technologies.length})` },
+                { id: 'sources', label: `출처·갱신 (${ATLAS_DATA.sources.length})` },
               ] as Array<{ id: AtlasViewMode; label: string }>
             ).map((tab) => (
               <button
@@ -274,150 +268,165 @@ export function App() {
               </button>
             ))}
           </nav>
-
-          <div className="filter-tools">
-            <div className="search-box">
-              <label htmlFor="atlas-search" className="sr-only">
-                기술·도구·분야 검색 (한국어 또는 영문 약칭)
-              </label>
-              <input
-                id="atlas-search"
-                type="search"
-                maxLength={120}
-                className="search-input"
-                placeholder="기술·약칭 검색 (예: 멱등성, MCP, SQLx, WCAG, k6)"
-                value={urlState.query}
-                onChange={(e) => updateUrlState({ query: e.target.value })}
-              />
-              {urlState.query && (
-                <button
-                  type="button"
-                  className="search-clear"
-                  aria-label="검색어 지우기"
-                  onClick={() => updateUrlState({ query: '', techId: null })}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-
-            <div className="tier-group" role="group" aria-label="중요도 필터">
-              {(
-                [
-                  { value: 'all', label: '전체' },
-                  { value: 'essential', label: TIER_META.essential.label },
-                  { value: 'important', label: TIER_META.important.label },
-                  { value: 'advanced', label: TIER_META.advanced.label },
-                ] as Array<{ value: ImportanceTier | 'all'; label: string }>
-              ).map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  className="tier-btn"
-                  aria-pressed={urlState.tier === item.value}
-                  onClick={() => updateUrlState({ tier: item.value })}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
         </div>
 
-        {/* 검색어 입력 시 매칭 기술 즉시 이동 칩 */}
-        {hasActiveSearch && (
-          <div className="search-results-bar">
-            <div className="search-results-head">
-              “{urlState.query}” 검색 결과: 관련 역 {matchedStationIds.size}개 · 개별 기술/도구{' '}
-              {matchedTechs.length}개
-            </div>
-            {matchedTechs.length === 0 && matchedStationIds.size === 0 ? (
-              <div style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
-                일치하는 항목이 없습니다. 한국어 개념(예: 백업, 멱등성)이나 영문 약칭(예: PRD,
-                ERD, RAG, OWASP)으로 검색해 보세요.
-              </div>
-            ) : (
-              <div className="search-chip-list">
-                {matchedTechs.slice(0, 10).map((tech) => {
-                  const primaryStationId = tech.stationIds[0];
-                  const primaryStation = primaryStationId
-                    ? STATION_BY_ID.get(primaryStationId)
-                    : undefined;
-                  return (
-                    <button
-                      key={tech.id}
-                      type="button"
-                      className="search-chip"
-                      onClick={() => {
-                        if (primaryStationId) handleSelectStation(primaryStationId, tech.id);
-                      }}
-                    >
-                      <span>{tech.name}</span>
-                      {primaryStation && (
-                        <span style={{ color: 'var(--ink-muted)', fontSize: '0.75rem' }}>
-                          → {primaryStation.order}. {primaryStation.name}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
+        <div className="topbar-right">
+          <div className="search-box">
+            <label htmlFor="atlas-search" className="sr-only">
+              기술·도구·분야 검색 (한국어 또는 영문 약칭)
+            </label>
+            <input
+              id="atlas-search"
+              type="search"
+              maxLength={120}
+              className="search-input"
+              placeholder="기술 검색 (예: 멱등성, MCP, SQLx, k6)"
+              value={urlState.query}
+              onChange={(e) => updateUrlState({ query: e.target.value })}
+            />
+            {urlState.query && (
+              <button
+                type="button"
+                className="search-clear"
+                aria-label="검색어 지우기"
+                onClick={() => updateUrlState({ query: '', techId: null })}
+              >
+                ×
+              </button>
             )}
           </div>
-        )}
 
-        {/* 목표 전환기 (정방향 제작 + 역방향 장애 원인·복구) */}
-        <div className="goal-bar">
-          <div className="goal-bar-head">
-            <span className="goal-label">
-              목표 선택 (같은 지도에서 정방향 제작과 역방향 장애 복구 경로가 바뀝니다)
-            </span>
-          </div>
-          <div className="goal-pills" role="group" aria-label="학습 목표 선택">
-            {GOAL_PATHS.map((goal) => {
-              const isActive = goal.id === activeGoal.id;
-              return (
+          <span className="progress-pill" aria-live="polite">
+            {progress.completedStations.length}/{STATIONS.length}역 · 경로{' '}
+            {activeGoalCompletedCount}/{activeGoal.steps.length}
+          </span>
+
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleStartTodayTask}>
+            오늘 할 일
+          </button>
+          <button type="button" className="btn btn-sm" onClick={handleCopyShareLink}>
+            공유
+          </button>
+          {progress.completedStations.length > 0 && (
+            <>
+              <button type="button" className="btn btn-sm" onClick={handleResetProgress}>
+                {confirmReset ? '초기화 확인' : '초기화'}
+              </button>
+              {confirmReset && (
                 <button
-                  key={goal.id}
                   type="button"
-                  className={`goal-pill ${goal.direction}${isActive ? ' active' : ''}`}
-                  aria-pressed={isActive}
-                  onClick={() => handleSelectGoal(goal.id)}
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setConfirmReset(false)}
                 >
-                  <span className="goal-dir-tag">
-                    {goal.direction === 'forward' ? '정방향' : '↺ 역추적'}
-                  </span>
-                  <span>{goal.title}</span>
+                  취소
                 </button>
-              );
-            })}
-          </div>
+              )}
+            </>
+          )}
+        </div>
+      </header>
 
-          <div
-            className={`goal-context-banner${
-              activeGoal.direction === 'reverse' ? ' reverse' : ''
-            }`}
-          >
-            <div className="goal-context-copy">
-              <span className="goal-context-title">
-                {activeGoal.direction === 'reverse' ? '역방향 사고·복구 시나리오: ' : '제작 목표: '}
-                {activeGoal.scenario}
-              </span>
-              <span className="goal-context-summary">{activeGoal.summary}</span>
-            </div>
+      {/* 상태 알림 (공유·저장소 예외 안내) */}
+      <div role="status" aria-live="polite" className="status-banner-slot">
+        {shareFeedback && <div className="share-toast">{shareFeedback}</div>}
+        {storageNotice && <div className="storage-warn">{storageNotice}</div>}
+      </div>
+
+      {/* 슬림한 목표 선택 + 중요도 필터 스트립 */}
+      <section className="goal-strip" aria-label="목표 및 중요도 선택">
+        <div className="goal-pills" role="group" aria-label="무엇을 하려나요?">
+          {GOAL_PATHS.map((goal) => {
+            const isActive = goal.id === activeGoal.id;
+            return (
+              <button
+                key={goal.id}
+                type="button"
+                className={`goal-pill ${goal.direction}${isActive ? ' active' : ''}`}
+                aria-pressed={isActive}
+                onClick={() => handleSelectGoal(goal.id)}
+              >
+                <span className="goal-dir-dot" aria-hidden="true">
+                  {goal.direction === 'forward' ? '→' : '↺'}
+                </span>
+                <span>{goal.title}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="tier-group" role="group" aria-label="중요도 필터">
+          {(
+            [
+              { value: 'all', label: '전체' },
+              { value: 'essential', label: TIER_META.essential.label },
+              { value: 'important', label: TIER_META.important.label },
+              { value: 'advanced', label: TIER_META.advanced.label },
+            ] as Array<{ value: ImportanceTier | 'all'; label: string }>
+          ).map((item) => (
             <button
+              key={item.value}
               type="button"
-              className="btn btn-sm"
-              onClick={() => updateUrlState({ view: 'catalog' })}
+              className="tier-btn"
+              aria-pressed={urlState.tier === item.value}
+              onClick={() => updateUrlState({ tier: item.value })}
             >
-              숙련자: 전체 기술 바로 탐색
+              {item.label}
             </button>
-          </div>
+          ))}
         </div>
       </section>
 
+      {/* 검색어 입력 시 매칭 기술 즉시 이동 칩 */}
+      {hasActiveSearch && (
+        <div className="search-results-bar">
+          <div className="search-results-head">
+            “{urlState.query}” 검색 결과: 분야 {matchedStationIds.size}개 · 기술/도구{' '}
+            {matchedTechs.length}개
+          </div>
+          {matchedTechs.length === 0 && matchedStationIds.size === 0 ? (
+            <div style={{ fontSize: '0.92rem', color: 'var(--ink-secondary)' }}>
+              일치하는 항목이 없습니다. 한국어 개념(예: 멱등성, 백업)이나 영문 약칭(예: MCP, SQLx,
+              k6)으로 검색해 보세요.
+            </div>
+          ) : (
+            <div className="search-chip-list">
+              {matchedTechs.slice(0, 12).map((tech) => {
+                const primaryStationId = tech.stationIds[0];
+                const primaryStation = primaryStationId
+                  ? STATION_BY_ID.get(primaryStationId)
+                  : undefined;
+                return (
+                  <button
+                    key={tech.id}
+                    type="button"
+                    className="search-chip"
+                    onClick={() => {
+                      if (primaryStationId) handleSelectStation(primaryStationId, tech.id);
+                    }}
+                  >
+                    <span>{tech.name}</span>
+                    {primaryStation && (
+                      <span className="search-chip-dest">→ {primaryStation.name}</span>
+                    )}
+                  </button>
+                );
+              })}
+              {matchedTechs.length > 12 && (
+                <button
+                  type="button"
+                  className="search-chip"
+                  onClick={() => updateUrlState({ view: 'catalog' })}
+                >
+                  전체 {matchedTechs.length}개 결과 사전에서 보기 →
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* 메인 콘텐츠 */}
-      <main id="main-content">
+      <main id="main-content" tabIndex={-1}>
         {urlState.view === 'map' && (
           <div className="main-workspace">
             <TransitMap
@@ -430,6 +439,7 @@ export function App() {
               onSelectStation={(id) => handleSelectStation(id, null)}
             />
             <StationDetail
+              key={selectedStation.id}
               station={selectedStation}
               activeGoal={activeGoal}
               tierFilter={urlState.tier}
@@ -446,7 +456,7 @@ export function App() {
         {urlState.view === 'stages' && (
           <StagesView
             completedStations={completedStationSet}
-            onJumpToStation={(stationId) => handleSelectStation(stationId, null)}
+            onJumpToStation={(stationId, techId) => handleSelectStation(stationId, techId ?? null)}
           />
         )}
 
@@ -468,10 +478,10 @@ export function App() {
 
       <footer className="footer-bar">
         <span>
-          AI Dev Atlas v{ATLAS_DATA.version} · 데이터 기준일 {ATLAS_DATA.lastUpdatedAt} · 정적 웹
-          서비스 (가상 예시: 동네 행사 신청 앱)
+          AI Dev Atlas v{ATLAS_DATA.version} · {ATLAS_DATA.technologies.length}개 기술/도구 · 기준일{' '}
+          {ATLAS_DATA.lastUpdatedAt} · 가상 예시(동네 행사 신청 앱)
         </span>
-        <span>실제 AGI를 자처하지 않으며 공식 출처·검증 증거에 기반해 주간 초안 PR로 갱신합니다.</span>
+        <span>회원가입·API 키 없이 정적 파일로 동작하며 공식 출처 기준으로 주간 초안 PR 갱신합니다.</span>
       </footer>
     </div>
   );

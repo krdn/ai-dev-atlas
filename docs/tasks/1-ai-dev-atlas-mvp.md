@@ -35,28 +35,28 @@
 
 - 완료한 변경:
   - 공개 저장소 초기화 보완(`46906e2d`), `gon-workflow ready` 및 `gon-workflow implementation-ready` 통과
-  - 연구 근거(`docs/start-context.json`), 설계·사용성 가설(`docs/design/architecture-and-research.md`), 주간 갱신 운영 안내(`docs/OPERATIONS.md`) 작성
-  - 17개 분야·12단계 순서·3등급(필수/중요/심화)·중복 제거 85개 단일 기술/도구(원리 vs 선택지)·정방향 3종 및 역방향 사고 복구 2종(가상 동네 행사 신청 앱 중복 저장·배포 502) 목표 경로·공식 출처 18건 레지스트리 구축
-  - 한국어 반응형 정적 웹 MVP(`base: './'`, 환승 노선도 SVG + WAI 텍스트 동등표, 모바일 세로 노선, 역 상세·자가 실습·오답 피드백, 한/영 검색, 중요도 필터, `localStorage` 진척 복원, URL 선택 공유, roving tabindex 키보드·모션 감소) 구현
-  - 주간 공식 출처 대조 Fail-Closed 검증기(`src/utils/weeklyRefresh.ts`, `scripts/weekly-refresh-check.mjs`)와 격리 픽스처 테스트 및 GitHub Actions CI(`.github/workflows/ci.yml`) 추가
-  - 사전 이종 코드 리뷰(`agy` 기본 포함 할당량, `claude-sonnet-5-5-high`, `useG1Credits:false`) 지적 사항 B1(누락·중복 probe Fail-Closed) 및 M1~M7(SVG `role="group"`, roving tabindex 실제 포커스, `<nav aria-current>`, `localStorage` `try/catch`·ID 정제·버전 보호, `changed` 확인일 미선반영, 고대비 비강조 스타일) 전부 반영
+  - 1차 MVP 구현 및 사전 이종 리뷰(`claude-sonnet-5-5-high`, `useG1Credits:false`) 지적 B1·M1~M7 반영 후 Draft PR #2 오픈(`131ba8c0`)
+  - **후속 보강(Draft PR #2 이어서)**:
+    1. 17개 분야 전 범위 세분화: 85건 → **350건**(원리 211건 + 선택 도구 139건), 서로 다른 기술 분리·동일 개념 별칭만 통합, 전 항목 한 줄 뜻·사용 문제·원문 출처 연결(`docs/design/architecture-and-research.md`에 전·후 분야별 수 기록)
+    2. 12단계 추천 순서 + **핵심 15개 우선순위** + **학습자 성장 7단계**(비공인 선택 가이드 명시) 통합
+    3. PC(1440×900)·모바일(390×844) 지도·첫 행동 중심 UI 개편: 1줄 헤더 + 슬림 일상어 목표(지도 상단 340px→138px), PC 역명 실측 18px(>=14px)/본문 16.32px, 구현 용어 제거(`목록으로 보기`), 모바일 첫 화면 선택 목표 첫 행동·세로 순서 우선 표시, 중복 신청 2회 미니 실습 시뮬레이터(`DuplicateSignupMiniLab`)
+    4. 오프라인 `file://` 단일 자체완결 HTML 생성기(`scripts/build-standalone-preview.mjs`) 및 `file://` 공유 시 로컬 경로 미노출 보안 처리
 - 검사 명령·결과·대상 SHA:
-  - `gon-workflow ready .`: 통과 (`46906e2d`)
-  - `gon-workflow implementation-ready .`: 통과
-  - `npm run verify:data && npm run typecheck && npm run test && npm run build`: 3개 테스트 파일(12건) 통과, `dist/index.html` 상대 경로(`./assets/`) 확인, `npm audit` 취약점 0건
-  - `node scripts/weekly-refresh-check.mjs --fixture tests/fixtures/weekly-refresh-sample.json`: 4시나리오(`changed: 1`, `unchanged: 1`, `invalid_source: 1`, `fetch_failed: 1`, `preserveExistingData: true`, `canCreateDraftPr: false`) 통과
-  - 실제 브라우저 검증(동적 `127.0.0.1` 포트 `/ai-dev-atlas/` 하위 경로, PC 1440×900 & 모바일 390×844): 13개 흐름 + roving tabindex(`ArrowRight`×2 → `3. 설계`, `End` → `17. 프로젝트 관리`) 통과, 가로 넘침 0, 콘솔 오류 0
-  - 민감정보·개인 경로 스캔: 0건(`PRIVACY_SCAN_CLEAN`)
+  - `gon-workflow ready .` (`46906e2d`) 및 `gon-workflow implementation-ready .`: 통과
+  - `npm run verify:data && npm run typecheck && npm run test && npm run build`: 3개 파일 12건 통과(추가 도구 포함 별칭 검색·`file://` 공유 프라이버시 검증 포함), `dist/index.html` 상대 경로 `./assets/`, `npm audit` 0건
+  - `node scripts/weekly-refresh-check.mjs --fixture tests/fixtures/weekly-refresh-sample.json`: 4시나리오 Fail-Closed 통과(`preserveExistingData: true`)
+  - `file://` 오프라인 단일 HTML 실브라우저 검증(PC 1440×900 & 모바일 390×844): 상단 138px, 역명 18px, 본문 16.32px, 350개 기술 표기 일치, 중복 신청 미니 실험 `2건→1건`, 오답/정답 피드백·새로고침 진척 복원, 공유 시 사적 경로 미노출, 모바일 첫 화면 역추적 순서, 콘솔 오류 0
+  - 민감정보·개인 경로 스캔: 공개 커밋 대상 0건(`STAGED_PRIVACY_CLEAN`)
   - `.project-atlas` 조회: 신규 저장소로 미생성(`DIR_NOT_FOUND`) 확인
 - 미검증·남은 작업:
   - 실제 사람 사용자 대상 사용성 테스트 과제(H1~H4): `NOT_RUN`
-  - Draft PR 오픈 후 원격 GitHub Actions CI 및 소유자 검토·최종 독립 승인·병합 여부 결정(초안 해제·`main` 병합·운영 배포 미수행)
+  - Draft PR #2 최종 독립 PR 판정(총괄 별도 조율) 및 소유자 시안 확인·병합 여부 결정(병합·초안 해제·운영 배포·중복 스케줄러 미수행)
 - 실패·차단 원인과 반복하지 않을 시도: `gon-workflow start`가 `gh project list` `--closed` 미전달로 `totalCount=21 > len=9` 오류를 일으켰으나 중앙 저장소를 수정하지 않고 승인된 보완 절차로 `ggw-ai-dev-atlas`(#27)를 안전 생성·연결해 해결.
-- 결정과 이유·보존할 사용자 변경: React 19 + TypeScript strict + Vite 정적 SPA(`base: './'`) 채택.
+- 결정과 이유·보존할 사용자 변경: React 19 + TypeScript strict + Vite 정적 SPA(`base: './'`) + 오프라인 단일 HTML 시안 생성기 채택.
 
 ## 다음 행동
 
-`gon-workflow implementation-ready` 통과 후 `feat/ai-dev-atlas-mvp`에서 앱 스캐폴딩, 17분야 단일 데이터 원본, 한국어 인터랙티브 환승 노선도 UI, 무결성·주간갱신 테스트, PC/모바일 브라우저 검증, Draft PR까지 순차 완료한다.
+Draft PR #2 최신 커밋 CI 통과 확인 후 소유자 시안 확인 및 총괄의 최종 독립 리뷰·병합 승인 절차를 기다린다.
 
 ## 새 세션 시작 문구
 

@@ -27,24 +27,25 @@ function renderStationSymbol(
   y: number,
   color: string,
   isSelected: boolean,
+  isOnGoal: boolean,
   isCompleted: boolean,
   isMuted: boolean,
 ) {
-  const strokeColor = isMuted ? '#6b7280' : color;
+  const strokeColor = isSelected || isOnGoal ? color : isMuted ? '#6b7280' : color;
   const fill = isSelected ? color : isCompleted ? '#ecfdf5' : '#ffffff';
-  const strokeWidth = isSelected ? 3.5 : isMuted ? 2 : 2.6;
+  const strokeWidth = isSelected ? 3.8 : isOnGoal ? 3 : 2.1;
 
   switch (symbol) {
     case 'circle':
-      return <circle cx={x} cy={y} r={14} fill={fill} stroke={strokeColor} strokeWidth={strokeWidth} />;
+      return <circle cx={x} cy={y} r={15} fill={fill} stroke={strokeColor} strokeWidth={strokeWidth} />;
     case 'square':
       return (
         <rect
-          x={x - 13}
-          y={y - 13}
-          width={26}
-          height={26}
-          rx={5}
+          x={x - 14}
+          y={y - 14}
+          width={28}
+          height={28}
+          rx={6}
           fill={fill}
           stroke={strokeColor}
           strokeWidth={strokeWidth}
@@ -53,7 +54,7 @@ function renderStationSymbol(
     case 'diamond':
       return (
         <polygon
-          points={`${x},${y - 16} ${x + 16},${y} ${x},${y + 16} ${x - 16},${y}`}
+          points={`${x},${y - 17} ${x + 17},${y} ${x},${y + 17} ${x - 17},${y}`}
           fill={fill}
           stroke={strokeColor}
           strokeWidth={strokeWidth}
@@ -62,7 +63,7 @@ function renderStationSymbol(
     case 'hexagon':
       return (
         <polygon
-          points={`${x - 8},${y - 14} ${x + 8},${y - 14} ${x + 16},${y} ${x + 8},${y + 14} ${x - 8},${y + 14} ${x - 16},${y}`}
+          points={`${x - 9},${y - 15} ${x + 9},${y - 15} ${x + 17},${y} ${x + 9},${y + 15} ${x - 9},${y + 15} ${x - 17},${y}`}
           fill={fill}
           stroke={strokeColor}
           strokeWidth={strokeWidth}
@@ -71,11 +72,11 @@ function renderStationSymbol(
     case 'ring':
       return (
         <g>
-          <circle cx={x} cy={y} r={15} fill={fill} stroke={strokeColor} strokeWidth={strokeWidth} />
+          <circle cx={x} cy={y} r={16} fill={fill} stroke={strokeColor} strokeWidth={strokeWidth} />
           <circle
             cx={x}
             cy={y}
-            r={8.5}
+            r={9.5}
             fill="none"
             stroke={isSelected ? '#ffffff' : strokeColor}
             strokeWidth={1.8}
@@ -110,11 +111,10 @@ export function TransitMap({
   hasActiveSearch,
   onSelectStation,
 }: TransitMapProps) {
-  const [showTextEquivalent, setShowTextEquivalent] = useState(false);
+  const [showListTable, setShowListTable] = useState(false);
   const [showMobileSvg, setShowMobileSvg] = useState(false);
   const stationRefs = useRef<Record<string, SVGGElement | null>>({});
 
-  // 같은 역이 경로에 여러 번 등장해도 첫 순번을 우선 기록
   const goalStepIndexByStation = new Map<string, number>();
   activeGoal.steps.forEach((step, index) => {
     if (!goalStepIndexByStation.has(step.stationId)) {
@@ -135,7 +135,6 @@ export function TransitMap({
     stationRefs.current[targetStation.id]?.focus();
   };
 
-  /** roving tabindex + 방향키·Home·End 실제 포커스 이동 */
   const handleStationKeyDown = (event: KeyboardEvent<SVGGElement>, currentIndex: number) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -158,21 +157,28 @@ export function TransitMap({
     }
   };
 
+  const currentStepIdx = activeGoal.steps.findIndex((s) => s.stationId === selectedStationId);
+  const currentStep = currentStepIdx >= 0 ? activeGoal.steps[currentStepIdx] : activeGoal.steps[0];
+
   return (
-    <section className="panel" aria-label="AI 소프트웨어 개발 환승 학습 노선도">
+    <section className="panel map-panel" aria-label="AI 소프트웨어 개발 학습 노선도">
+      {/* 컴팩트한 지도 상단 줄 */}
       <div className="map-header">
-        <h2 className="map-heading">
-          환승 학습 노선도 ({isReverse ? '역방향 사고·복구 오버레이' : '정방향 제작 경로 오버레이'})
-        </h2>
-        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+        <div>
+          <h2 className="map-heading">
+            {isReverse ? '↺ 역추적 경로' : '→ 추천 경로'}: {activeGoal.title}
+          </h2>
+          <p className="map-subline">{activeGoal.scenario}</p>
+        </div>
+        <div className="map-header-actions">
           <button
             type="button"
             className="btn btn-sm"
-            aria-expanded={showTextEquivalent}
-            aria-controls="wai-text-equiv-table"
-            onClick={() => setShowTextEquivalent((v) => !v)}
+            aria-expanded={showListTable}
+            aria-controls="accessible-station-list"
+            onClick={() => setShowListTable((v) => !v)}
           >
-            {showTextEquivalent ? '텍스트 동등표 닫기' : '텍스트 동등표 (WAI)'}
+            {showListTable ? '목록 닫기' : '목록으로 보기'}
           </button>
           <button
             type="button"
@@ -181,34 +187,121 @@ export function TransitMap({
             aria-controls="transit-svg-figure"
             onClick={() => setShowMobileSvg((v) => !v)}
           >
-            {showMobileSvg ? '노선도 그림 접기' : '노선도 그림 보기'}
+            {showMobileSvg ? '전체 그림 접기' : '전체 그림 보기'}
           </button>
         </div>
       </div>
 
-      {/* 색상 + 선 모양 + 역 기호 범례 */}
-      <div className="map-legend" role="group" aria-label="노선 범례">
-        {TRANSIT_LINES.map((line) => (
-          <span key={line.id} className="legend-item">
-            <svg width="28" height="14" aria-hidden="true" focusable="false">
-              <line
-                x1="2"
-                y1="7"
-                x2="26"
-                y2="7"
-                stroke={line.color}
-                strokeWidth="3.5"
-                strokeDasharray={line.dashArray === 'none' ? undefined : line.dashArray}
-              />
-            </svg>
-            <span>
-              {line.shortName} ({line.symbolLabel})
+      {/* 모바일 최우선 첫 화면: 현재 목표의 첫 행동 + 선택 경로 순서 세로 노선 */}
+      <section className="mobile-route-view" aria-label="선택한 목표의 진행 순서">
+        {currentStep && (
+          <div className={`mobile-first-action${isReverse ? ' reverse' : ''}`}>
+            <span className="mobile-first-label">
+              {currentStepIdx >= 0
+                ? `지금 볼 단계 (${currentStepIdx + 1}/${activeGoal.steps.length})`
+                : '첫 행동'}
             </span>
-          </span>
-        ))}
-      </div>
+            <strong>{currentStep.stepTitle}</strong>
+            <p>{currentStep.action}</p>
+          </div>
+        )}
 
-      {/* 데스크톱 기본 환승 노선도 SVG (role="group"으로 내부 역 버튼 접근성 트리 노출 유지) */}
+        <ol className="mobile-goal-stepper">
+          {activeGoal.steps.map((step, idx) => {
+            const station = STATION_BY_ID.get(step.stationId);
+            if (!station) return null;
+            const isSelected = station.id === selectedStationId;
+            const isCompleted = completedStations.has(station.id);
+            return (
+              <li key={`mob-${activeGoal.id}-${step.stationId}-${idx}`}>
+                <button
+                  type="button"
+                  className={`mobile-step-btn${isReverse ? ' reverse' : ''}${
+                    isSelected ? ' selected' : ''
+                  }`}
+                  aria-current={isSelected ? 'step' : undefined}
+                  onClick={() => onSelectStation(station.id)}
+                >
+                  <span className="mobile-step-num" aria-hidden="true">
+                    {isCompleted ? '✓' : idx + 1}
+                  </span>
+                  <span className="mobile-step-body">
+                    <span className="mobile-step-title">
+                      {station.name} · {step.stepTitle}
+                    </span>
+                    <span className="mobile-step-origin">{step.originStageNote}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ol>
+
+        {/* 모바일에서 전체 17개 분야·범례는 필요할 때만 펼치기 */}
+        <details className="mobile-all-stations">
+          <summary>전체 17개 분야 · 노선 범례 펼치기</summary>
+          <div className="mobile-all-inner">
+            <div className="map-legend" role="group" aria-label="노선 범례">
+              {TRANSIT_LINES.map((line) => (
+                <span key={line.id} className="legend-item">
+                  <svg width="24" height="12" aria-hidden="true" focusable="false">
+                    <line
+                      x1="2"
+                      y1="6"
+                      x2="22"
+                      y2="6"
+                      stroke={line.color}
+                      strokeWidth="3"
+                      strokeDasharray={line.dashArray === 'none' ? undefined : line.dashArray}
+                    />
+                  </svg>
+                  <span>{line.shortName}</span>
+                </span>
+              ))}
+            </div>
+            {TRANSIT_LINES.map((line) => (
+              <div key={line.id} className="mobile-line-group">
+                <h3 className="mobile-line-title" style={{ color: line.color }}>
+                  {line.name}
+                </h3>
+                <ul className="mobile-station-list">
+                  {line.stationIds.map((stationId) => {
+                    const station = STATION_BY_ID.get(stationId);
+                    if (!station) return null;
+                    const isSelected = station.id === selectedStationId;
+                    const isCompleted = completedStations.has(station.id);
+                    const isFilteredOut =
+                      !matchedStationIds.has(station.id) &&
+                      (hasActiveSearch || tierFilter !== 'all');
+                    return (
+                      <li key={station.id}>
+                        <button
+                          type="button"
+                          className={`mobile-station-btn${isSelected ? ' selected' : ''}${
+                            isFilteredOut ? ' dimmed' : ''
+                          }`}
+                          aria-pressed={isSelected}
+                          onClick={() => onSelectStation(station.id)}
+                        >
+                          <span style={{ fontWeight: 700 }}>
+                            {station.name}
+                            {isCompleted ? ' ✓' : ''}
+                          </span>
+                          <span style={{ fontSize: '0.84rem', color: 'var(--ink-secondary)' }}>
+                            {TIER_META[station.tier].label} · {station.deliverable}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </details>
+      </section>
+
+      {/* 데스크톱 기본 환승 노선도 SVG (PC에서 역명 실제 14px+ 가독성 확보) */}
       <figure
         id="transit-svg-figure"
         className={`svg-map-figure desktop-map-default${showMobileSvg ? ' mobile-svg-open' : ''}`}
@@ -216,22 +309,30 @@ export function TransitMap({
         <div className="svg-map-wrap">
           <svg
             className="transit-svg"
-            viewBox="0 0 1040 538"
+            viewBox="0 0 940 476"
             role="group"
             aria-labelledby="atlas-map-title atlas-map-desc"
           >
-            <title id="atlas-map-title">AI Dev Atlas 17개 분야 5개 호선 환승 학습 지도</title>
+            <title id="atlas-map-title">AI Dev Atlas 17개 분야 5개 호선 학습 노선도</title>
             <desc id="atlas-map-desc">
-              기초·설계, 구현·데이터, 품질·보안, 배포·운영·복구, 최적화·확장 5개 호선에 17개 역이
-              배치되어 있으며 현재 선택된 목표({activeGoal.title})의 추천 경로가 번호와 화살표로
-              강조되어 있습니다. 방향키와 Home/End로 역을 이동하고 Enter로 선택합니다.
+              기초·설계, 구현·데이터, 품질·보안, 배포·운영·복구, 최적화·확장 5개 호선에 17개 분야가
+              고정 배치되어 있으며, 선택한 목표({activeGoal.title})의 순서가 굵은 선과 번호로
+              표시됩니다. 방향키와 Home/End로 이동하고 Enter로 선택합니다.
             </desc>
 
             <defs>
+              <pattern id="atlas-grid" width="32" height="32" patternUnits="userSpaceOnUse">
+                <path
+                  d="M 32 0 L 0 0 0 32"
+                  fill="none"
+                  stroke="#ece9df"
+                  strokeWidth="1"
+                />
+              </pattern>
               <marker
                 id="route-arrow-forward"
                 viewBox="0 0 10 10"
-                refX="8"
+                refX="8.5"
                 refY="5"
                 markerWidth="5.5"
                 markerHeight="5.5"
@@ -242,7 +343,7 @@ export function TransitMap({
               <marker
                 id="route-arrow-reverse"
                 viewBox="0 0 10 10"
-                refX="8"
+                refX="8.5"
                 refY="5"
                 markerWidth="5.5"
                 markerHeight="5.5"
@@ -252,26 +353,30 @@ export function TransitMap({
               </marker>
             </defs>
 
-            {/* 노선 행 라벨 */}
+            {/* 은은한 지도 모눈 배경 */}
+            <rect x="0" y="0" width="940" height="476" fill="#faf9f5" />
+            <rect x="0" y="0" width="940" height="476" fill="url(#atlas-grid)" />
+
+            {/* 좌측 호선 라벨 */}
             {TRANSIT_LINES.map((line) => {
               const firstStation = STATION_BY_ID.get(line.stationIds[0] ?? '');
               if (!firstStation) return null;
               return (
                 <g key={`label-${line.id}`} aria-hidden="true">
                   <rect
-                    x={16}
-                    y={firstStation.y - 13}
-                    width={84}
-                    height={26}
-                    rx={6}
+                    x={14}
+                    y={firstStation.y - 14}
+                    width={96}
+                    height={28}
+                    rx={7}
                     fill={line.color}
-                    opacity={0.12}
+                    opacity={0.11}
                   />
                   <text
-                    x={58}
-                    y={firstStation.y + 4}
+                    x={62}
+                    y={firstStation.y + 4.5}
                     textAnchor="middle"
-                    fontSize="11.5"
+                    fontSize="13"
                     fontWeight="700"
                     fill={line.color}
                   >
@@ -281,7 +386,7 @@ export function TransitMap({
               );
             })}
 
-            {/* 호선 간 환승 점선 커넥터 */}
+            {/* 호선 간 환승 보조 연결선 */}
             {TRANSFER_CONNECTORS.map(({ from, to }) => {
               const a = STATION_BY_ID.get(from);
               const b = STATION_BY_ID.get(to);
@@ -293,14 +398,14 @@ export function TransitMap({
                   aria-hidden="true"
                   d={`M ${a.x} ${a.y} C ${a.x} ${midY}, ${b.x} ${midY}, ${b.x} ${b.y}`}
                   fill="none"
-                  stroke="#c8c2b4"
-                  strokeWidth={2}
+                  stroke="#d5d0c4"
+                  strokeWidth={1.8}
                   strokeDasharray="4 4"
                 />
               );
             })}
 
-            {/* 5개 기본 환승 노선 트랙 */}
+            {/* 5개 기본 환승 노선 트랙 (색상 + 선 모양 병행) */}
             {TRANSIT_LINES.map((line) => {
               const lineStations = line.stationIds
                 .map((id) => STATION_BY_ID.get(id))
@@ -318,28 +423,28 @@ export function TransitMap({
                   strokeWidth={5}
                   strokeLinecap="round"
                   strokeDasharray={line.dashArray === 'none' ? undefined : line.dashArray}
-                  opacity={0.28}
+                  opacity={0.26}
                 />
               );
             })}
 
-            {/* 현재 선택 목표 경로 오버레이 */}
+            {/* 현재 선택 목표 경로 (방향·순서 강조) */}
             {goalRouteStations.length > 1 && (
               <path
                 aria-hidden="true"
                 d={buildRoutePath(goalRouteStations)}
                 fill="none"
                 stroke={routeStroke}
-                strokeWidth={4.5}
+                strokeWidth={5}
                 strokeLinecap="round"
                 strokeDasharray={isReverse ? '10 6' : undefined}
                 markerMid={isReverse ? 'url(#route-arrow-reverse)' : 'url(#route-arrow-forward)'}
                 markerEnd={isReverse ? 'url(#route-arrow-reverse)' : 'url(#route-arrow-forward)'}
-                opacity={0.86}
+                opacity={0.9}
               />
             )}
 
-            {/* 17개 역 노드 (roving tabindex + WCAG 4.5:1 이상 대비 유지) */}
+            {/* 17개 역 노드: 불필요한 다중 번호 제거, 깔끔한 역명(16.5~17 SVG px -> 실제 14.5px+) */}
             {STATIONS.map((station, index) => {
               const line = LINE_BY_ID.get(station.lineId);
               if (!line) return null;
@@ -361,22 +466,22 @@ export function TransitMap({
                   className="station-node"
                   role="button"
                   tabIndex={isSelected ? 0 : -1}
-                  aria-label={`${station.order}. ${station.name}, ${line.name}, ${TIER_META[station.tier].label}${
-                    stepNum ? `, 현재 경로 ${stepNum}단계` : ', 경로 외'
+                  aria-label={`${station.name}, ${line.shortName} 호선, ${TIER_META[station.tier].label}${
+                    stepNum ? `, 선택 경로 ${stepNum}번째` : ''
                   }${isCompleted ? ', 완료됨' : ''}`}
                   aria-pressed={isSelected}
                   onClick={() => onSelectStation(station.id)}
                   onKeyDown={(e) => handleStationKeyDown(e, index)}
                 >
-                  <circle className="station-focus-ring" cx={station.x} cy={station.y} r={22} />
+                  <circle className="station-focus-ring" cx={station.x} cy={station.y} r={24} />
                   {isSelected && (
                     <circle
                       cx={station.x}
                       cy={station.y}
-                      r={20}
+                      r={22}
                       fill="none"
                       stroke={routeStroke}
-                      strokeWidth={2.5}
+                      strokeWidth={3}
                     />
                   )}
 
@@ -384,206 +489,140 @@ export function TransitMap({
                     line.symbol,
                     station.x,
                     station.y,
-                    line.color,
+                    isOnGoal || isSelected ? routeStroke : line.color,
                     isSelected,
+                    isOnGoal,
                     isCompleted,
                     isMuted,
                   )}
 
-                  <text
-                    x={station.x}
-                    y={station.y + 4.5}
-                    textAnchor="middle"
-                    fontSize="11.5"
-                    fontWeight="800"
-                    fill={
-                      isSelected
-                        ? '#ffffff'
-                        : isCompleted
-                          ? '#047857'
-                          : isMuted
-                            ? '#475467'
-                            : '#141923'
-                    }
-                  >
-                    {isCompleted ? '✓' : station.order}
-                  </text>
-
-                  {stepNum !== undefined && (
-                    <g aria-hidden="true">
-                      <circle
-                        cx={station.x + 17}
-                        cy={station.y - 16}
-                        r={10.5}
-                        fill={routeStroke}
-                        stroke="#ffffff"
-                        strokeWidth={2}
-                      />
-                      <text
-                        x={station.x + 17}
-                        y={station.y - 12.2}
-                        textAnchor="middle"
-                        fontSize="10.5"
-                        fontWeight="800"
-                        fill="#ffffff"
-                      >
-                        {stepNum}
-                      </text>
-                    </g>
+                  {/* 역 내부: 완료 ✓ 또는 현재 경로 순번 (비경로 역은 깔끔한 점) */}
+                  {isCompleted ? (
+                    <text
+                      x={station.x}
+                      y={station.y + 5}
+                      textAnchor="middle"
+                      fontSize="14"
+                      fontWeight="800"
+                      fill={isSelected ? '#ffffff' : '#047857'}
+                    >
+                      ✓
+                    </text>
+                  ) : stepNum !== undefined ? (
+                    <text
+                      x={station.x}
+                      y={station.y + 5}
+                      textAnchor="middle"
+                      fontSize="13.5"
+                      fontWeight="800"
+                      fill={isSelected ? '#ffffff' : routeStroke}
+                    >
+                      {stepNum}
+                    </text>
+                  ) : (
+                    <circle
+                      cx={station.x}
+                      cy={station.y}
+                      r={3.5}
+                      fill={isSelected ? '#ffffff' : isMuted ? '#6b7280' : line.color}
+                    />
                   )}
 
-                  {/* 고대비(>= 7:1) 유지 역 이름 라벨 + 배경 후광 */}
+                  {/* 선명한 역명 라벨 (배경 후광으로 선 겹침에도 100% 판독) */}
                   <text
+                    className="station-label-text"
                     x={station.x}
-                    y={station.y + 32}
+                    y={station.y + 35}
                     textAnchor="middle"
-                    fontSize="13"
+                    fontSize={isSelected || isOnGoal ? '17' : '16'}
                     fontWeight={isSelected || isOnGoal ? '800' : '600'}
                     fill={isMuted ? '#475467' : '#141923'}
-                    stroke="#fcfbf8"
-                    strokeWidth={4}
+                    stroke="#faf9f5"
+                    strokeWidth={5}
                     paintOrder="stroke"
                     strokeLinejoin="round"
                   >
-                    {station.order}. {station.name}
-                  </text>
-                  <text
-                    x={station.x}
-                    y={station.y + 47}
-                    textAnchor="middle"
-                    fontSize="11"
-                    fontWeight="600"
-                    fill="#475467"
-                    stroke="#fcfbf8"
-                    strokeWidth={3.5}
-                    paintOrder="stroke"
-                    strokeLinejoin="round"
-                  >
-                    {station.stageNumber}단계 · {TIER_META[station.tier].label}
+                    {station.name}
                   </text>
                 </g>
               );
             })}
           </svg>
         </div>
-        <figcaption className="sr-only">
-          17개 소프트웨어 개발 분야를 5개 환승 노선으로 시각화한 지도입니다. 방향키·Home·End와
-          Enter로 역을 선택할 수 있으며 아래 경로 단계 목록과 텍스트 동등표에서 동일한 정보를 확인할
-          수 있습니다.
-        </figcaption>
-      </figure>
 
-      {/* 모바일 전용 세로 환승 경로 및 호선별 역 목록 */}
-      <section className="mobile-route-view" aria-label="모바일 세로 환승 노선 목록">
-        {TRANSIT_LINES.map((line) => (
-          <div key={line.id} className="mobile-line-group">
-            <h3 className="mobile-line-title" style={{ color: line.color }}>
-              <span aria-hidden="true">●</span> {line.name}
-            </h3>
-            <ul className="mobile-station-list">
-              {line.stationIds.map((stationId) => {
-                const station = STATION_BY_ID.get(stationId);
+        {/* 데스크톱 하단 간결한 범례 + 선택 경로 한 줄 스텝 */}
+        <div className="map-footer-bar">
+          <div className="map-legend-inline" role="group" aria-label="노선 색·기호 안내">
+            {TRANSIT_LINES.map((line) => (
+              <span key={line.id} className="legend-item">
+                <svg width="22" height="12" aria-hidden="true" focusable="false">
+                  <line
+                    x1="1"
+                    y1="6"
+                    x2="21"
+                    y2="6"
+                    stroke={line.color}
+                    strokeWidth="3"
+                    strokeDasharray={line.dashArray === 'none' ? undefined : line.dashArray}
+                  />
+                </svg>
+                <span>
+                  {line.shortName} ({line.symbolLabel})
+                </span>
+              </span>
+            ))}
+          </div>
+
+          <section className="route-stepper" aria-label="선택한 경로 진행 순서">
+            <ol className="route-step-rail">
+              {activeGoal.steps.map((step, idx) => {
+                const station = STATION_BY_ID.get(step.stationId);
                 if (!station) return null;
-                const stepNum = goalStepIndexByStation.get(station.id);
                 const isSelected = station.id === selectedStationId;
                 const isCompleted = completedStations.has(station.id);
-                const isFilteredOut =
-                  !matchedStationIds.has(station.id) && (hasActiveSearch || tierFilter !== 'all');
                 return (
-                  <li key={station.id}>
+                  <li key={`${activeGoal.id}-${step.stationId}-${idx}`}>
                     <button
                       type="button"
-                      className={`mobile-station-btn${isSelected ? ' selected' : ''}${
-                        isFilteredOut ? ' dimmed' : ''
+                      className={`rail-step-pill${isReverse ? ' reverse' : ''}${
+                        isSelected ? ' selected' : ''
                       }`}
-                      aria-pressed={isSelected}
+                      aria-current={isSelected ? 'step' : undefined}
                       onClick={() => onSelectStation(station.id)}
                     >
-                      <span
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: '0.5rem',
-                          fontWeight: 700,
-                        }}
-                      >
-                        <span>
-                          {station.order}. {station.name}
-                          {isCompleted ? ' ✓' : ''}
-                        </span>
-                        <span style={{ fontSize: '0.75rem', color: 'var(--ink-secondary)' }}>
-                          {stepNum ? `경로 ${stepNum}단계 · ` : ''}
-                          {TIER_META[station.tier].label}
-                        </span>
-                      </span>
-                      <span style={{ fontSize: '0.8rem', color: 'var(--ink-secondary)' }}>
-                        {station.deliverable}
-                      </span>
+                      <span className="rail-num">{isCompleted ? '✓' : idx + 1}</span>
+                      <span>{station.name}</span>
                     </button>
                   </li>
                 );
               })}
-            </ul>
-          </div>
-        ))}
-      </section>
+            </ol>
+          </section>
+        </div>
 
-      {/* 현재 목표 경로 단계 스텝 스트립 */}
-      <section className="route-stepper" aria-label="현재 목표 추천 경로 순서">
-        <h3 className="route-stepper-title">
-          {isReverse ? '↺ 역방향 복구 순서' : '→ 정방향 추천 경로'} ({activeGoal.steps.length}단계)
-        </h3>
-        <ol className="route-step-list">
-          {activeGoal.steps.map((step, idx) => {
-            const station = STATION_BY_ID.get(step.stationId);
-            if (!station) return null;
-            const isSelected = station.id === selectedStationId;
-            const isCompleted = completedStations.has(station.id);
-            return (
-              <li key={`${activeGoal.id}-${step.stationId}-${idx}`}>
-                <button
-                  type="button"
-                  className={`route-step-btn${isReverse ? ' reverse' : ''}${
-                    isSelected ? ' selected' : ''
-                  }`}
-                  aria-current={isSelected ? 'step' : undefined}
-                  onClick={() => onSelectStation(station.id)}
-                >
-                  <span className="route-step-top">
-                    <span>
-                      STEP {idx + 1} · {station.order}. {station.name}
-                    </span>
-                    {isCompleted && <span style={{ color: 'var(--accent-success)' }}>완료 ✓</span>}
-                  </span>
-                  <span className="route-step-name">{step.stepTitle}</span>
-                  <span className="route-step-origin">{step.originStageNote}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
+        <figcaption className="sr-only">
+          17개 분야를 5개 호선으로 시각화한 학습 노선도입니다. 방향키·Home·End와 Enter로 역을
+          선택할 수 있으며 ‘목록으로 보기’에서 표 형태로 동일한 내용을 확인할 수 있습니다.
+        </figcaption>
+      </figure>
 
-      {/* WAI Complex Images 텍스트 동등 구조화 표 */}
-      {showTextEquivalent && (
+      {/* 텍스트 동등 목록 (자연스러운 한국어 제목) */}
+      {showListTable && (
         <section
-          id="wai-text-equiv-table"
+          id="accessible-station-list"
           className="text-equiv-section"
-          aria-label="환승 노선도 텍스트 동등 표"
+          aria-label="전체 17개 분야 목록"
         >
-          <h3 className="route-stepper-title">
-            WAI 텍스트 동등 정보: 17개 역과 선행·후속 관계 전체 표
-          </h3>
+          <h3 className="route-stepper-title">전체 17개 분야와 연결 관계 목록</h3>
           <div style={{ overflowX: 'auto' }}>
             <table className="text-equiv-table">
               <thead>
                 <tr>
-                  <th scope="col">역</th>
-                  <th scope="col">호선 / 단계</th>
+                  <th scope="col">분야</th>
+                  <th scope="col">노선 / 순서</th>
                   <th scope="col">중요도</th>
-                  <th scope="col">만드는 산출물</th>
-                  <th scope="col">선행 → 후속</th>
+                  <th scope="col">만드는 결과물</th>
+                  <th scope="col">먼저 볼 곳 → 다음 갈 곳</th>
                 </tr>
               </thead>
               <tbody>
@@ -597,7 +636,7 @@ export function TransitMap({
                           className="btn btn-sm btn-ghost"
                           onClick={() => onSelectStation(station.id)}
                         >
-                          {station.order}. {station.name}
+                          {station.name}
                         </button>
                       </td>
                       <td>
@@ -609,12 +648,12 @@ export function TransitMap({
                         선행:{' '}
                         {station.prerequisites
                           .map((id) => STATION_BY_ID.get(id)?.name ?? id)
-                          .join(', ') || '없음'}
-                        <br />
+                          .join(', ') || '출발'}
+                        {' · '}
                         후속:{' '}
                         {station.nextStations
                           .map((id) => STATION_BY_ID.get(id)?.name ?? id)
-                          .join(', ') || '없음'}
+                          .join(', ') || '순환'}
                       </td>
                     </tr>
                   );

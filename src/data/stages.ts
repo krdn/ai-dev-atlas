@@ -1,8 +1,7 @@
-import type { LearningStage } from '../types/atlas';
+import type { CorePriority, GrowthStage, LearningStage } from '../types/atlas';
 
 /**
  * 12단계 학습 순서와 핵심 우선순위 맥락.
- * 17개 분야를 초보자가 막히지 않고 따라갈 수 있는 12단계로 묶어 우선순위를 안내한다.
  */
 export const LEARNING_STAGES: LearningStage[] = [
   {
@@ -13,6 +12,7 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: '토큰·문맥·환각 검증과 구조화 출력의 기본을 익힌다.',
     rationale: 'AI 도구를 맹신하지 않고 명세와 증거로 다루는 습관이 모든 후속 단계의 품질을 좌우한다.',
     stationIds: ['ai-fundamentals'],
+    priorityIds: ['prio-context', 'prio-spec'],
   },
   {
     stageNumber: 2,
@@ -22,6 +22,7 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: '누구의 어떤 문제를 풀지 인수 조건과 함께 문서로 고정한다.',
     rationale: '요구사항이 흐리면 AI가 코드를 빨리 만들어도 잘못된 제품을 더 빨리 만들 뿐이다.',
     stationIds: ['discovery-planning'],
+    priorityIds: ['prio-spec'],
   },
   {
     stageNumber: 3,
@@ -31,6 +32,7 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: '모듈 경계, API 계약, ERD, 상태 전이를 단순한 도표로 합의한다.',
     rationale: '설계 경계가 분명해야 AI에게 맡길 작업과 사람이 검토할 계약을 분리할 수 있다.',
     stationIds: ['architecture-design'],
+    priorityIds: ['prio-system-design'],
   },
   {
     stageNumber: 4,
@@ -40,6 +42,7 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: '셸·Git 브랜치·PR·lockfile·환경변수 분리를 익힌다.',
     rationale: '변경 이력과 안전한 복구 지점이 있어야 실험과 자동화가 두렵지 않다.',
     stationIds: ['dev-environment'],
+    priorityIds: ['prio-cicd'],
   },
   {
     stageNumber: 5,
@@ -49,6 +52,7 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: '의미 있는 HTML, 상태 관리, 반응형·키보드 접근성을 갖춘 UI를 만든다.',
     rationale: '사용자는 내부 코드가 아니라 화면 상태·오류 안내·반응 속도로 서비스를 평가한다.',
     stationIds: ['frontend'],
+    priorityIds: ['prio-system-design', 'prio-testing'],
   },
   {
     stageNumber: 6,
@@ -58,6 +62,7 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: '입력 검증, 인증·권한, 예외 처리, 멱등성과 재시도 규칙을 서버에 둔다.',
     rationale: '브라우저 검증만 믿으면 중복 요청·권한 우회·동시성 사고를 막을 수 없다.',
     stationIds: ['backend'],
+    priorityIds: ['prio-system-design', 'prio-security'],
   },
   {
     stageNumber: 7,
@@ -67,6 +72,7 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: 'SQL 스키마, 고유 제약, 트랜잭션, 마이그레이션과 백업·복원을 다룬다.',
     rationale: '코드는 다시 배포하면 되지만 깨진 데이터는 복구 없이는 되돌릴 수 없다.',
     stationIds: ['data-storage'],
+    priorityIds: ['prio-transactions', 'prio-dr'],
   },
   {
     stageNumber: 8,
@@ -76,33 +82,37 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: '단위·통합·E2E·회귀 테스트와 정적 분석·시크릿 탐지·OWASP 점검을 붙인다.',
     rationale: 'AI 생성 코드 속도가 빨라질수록 자동 검증과 독립 리뷰가 핵심 안전망이 된다.',
     stationIds: ['testing-qa', 'review-security'],
+    priorityIds: ['prio-testing', 'prio-ai-evals', 'prio-security'],
   },
   {
     stageNumber: 9,
     title: 'CI/CD 파이프라인과 반복 가능한 배포',
     phase: '안전장치',
     priority: 'important',
-    goalSummary: 'PR 자동 검증, 컨테이너 패키징, 리버스 프록시·TLS·환경 분리를 자동화한다.',
+    goalSummary: 'PR 자동 검증, 컨테이너 패키징, 리버스 프록시·TLS·IaC로 배포를 자동화한다.',
     rationale: '수동 배포는 실수를 부르고 롤백 시간을 늘린다.',
     stationIds: ['cicd', 'deployment'],
+    priorityIds: ['prio-cicd', 'prio-iac'],
   },
   {
     stageNumber: 10,
     title: '운영 관측과 장애 원인 역추적·복구 훈련',
     phase: '운영과 확장',
     priority: 'important',
-    goalSummary: '로그·메트릭·헬스체크로 이상을 탐지하고 런북·근본 원인 분석·복원 훈련을 익힌다.',
+    goalSummary: '로그·메트릭·헬스체크로 이상을 탐지하고 런북·근본 원인 분석·재해복구 훈련을 익힌다.',
     rationale: '장애는 반드시 발생하므로 탐지 속도와 안전한 복구 절차가 서비스 신뢰를 결정한다.',
     stationIds: ['operations-observability', 'incident-recovery'],
+    priorityIds: ['prio-observability', 'prio-sre', 'prio-dr'],
   },
   {
     stageNumber: 11,
-    title: '에이전트 워크플로와 AI 제품 기능 고도화',
+    title: '에이전트 조율과 AI 제품 기능 고도화',
     phase: '운영과 확장',
     priority: 'important',
-    goalSummary: '도구 호출·MCP·RAG·가드레일·스트리밍·AI 평가 파이프라인을 제품에 통합한다.',
+    goalSummary: '도구 호출·MCP/Skills·RAG·가드레일·스트리밍·AI 평가·LLMOps를 제품에 통합한다.',
     rationale: '기본 웹·데이터·보안 토대 위에 올려야 에이전트와 AI 기능이 통제 가능해진다.',
     stationIds: ['agents-orchestration', 'ai-product'],
+    priorityIds: ['prio-agent-orch', 'prio-mcp-skills', 'prio-ai-evals', 'prio-llmops'],
   },
   {
     stageNumber: 12,
@@ -112,5 +122,203 @@ export const LEARNING_STAGES: LearningStage[] = [
     goalSummary: '프로파일링·캐시·토큰 FinOps와 이슈·거버넌스·회고·기술 부채 관리를 정착시킨다.',
     rationale: '단발성 출시를 넘어 장기적으로 품질·비용·팀 속도를 균형 있게 유지한다.',
     stationIds: ['optimization-finops', 'project-management'],
+    priorityIds: ['prio-llmops', 'prio-sre'],
+  },
+];
+
+/**
+ * 핵심 15개 우선순위 주제 (12단계 학습 순서 및 17개 분야 역과 직접 연결).
+ */
+export const CORE_PRIORITIES: CorePriority[] = [
+  {
+    id: 'prio-context',
+    rank: 1,
+    title: '컨텍스트 엔지니어링',
+    summary: '모델에게 필요한 배경·제약·근거만 정제해 전달해 정확도를 높인다.',
+    stageNumber: 1,
+    stationId: 'ai-fundamentals',
+    techId: 'context-engineering',
+  },
+  {
+    id: 'prio-spec',
+    rank: 2,
+    title: '명세 주도 개발',
+    summary: '코드 작성 전에 요구사항·예외·완료 조건을 먼저 합의해 재작업을 막는다.',
+    stageNumber: 2,
+    stationId: 'ai-fundamentals',
+    techId: 'spec-driven-dev',
+  },
+  {
+    id: 'prio-system-design',
+    rank: 3,
+    title: '시스템 설계',
+    summary: '모듈 경계·API 계약·ERD·상태 전이를 단순하게 그려 복잡도를 통제한다.',
+    stageNumber: 3,
+    stationId: 'architecture-design',
+    techId: 'modular-monolith',
+  },
+  {
+    id: 'prio-agent-orch',
+    rank: 4,
+    title: '에이전트 조율',
+    summary: '고정 워크플로와 자율 에이전트를 나누고 작업 분해·인계를 제어한다.',
+    stageNumber: 11,
+    stationId: 'agents-orchestration',
+    techId: 'agent-orchestration',
+  },
+  {
+    id: 'prio-ai-evals',
+    rank: 5,
+    title: 'AI 평가 (Evals)',
+    summary: '프롬프트·모델 변경의 품질 변화를 감이 아니라 대표 데이터셋 점수로 검증한다.',
+    stageNumber: 8,
+    stationId: 'testing-qa',
+    techId: 'ai-evals',
+  },
+  {
+    id: 'prio-testing',
+    rank: 6,
+    title: '테스트 자동화',
+    summary: '단위·통합·E2E·회귀 테스트로 고친 버그의 재발을 자동 차단한다.',
+    stageNumber: 8,
+    stationId: 'testing-qa',
+    techId: 'regression-testing',
+  },
+  {
+    id: 'prio-observability',
+    rank: 7,
+    title: '관측성 (Observability)',
+    summary: '구조화 로그·메트릭·트레이스·헬스체크로 운영 이상을 증거로 파악한다.',
+    stageNumber: 10,
+    stationId: 'operations-observability',
+    techId: 'structured-logging',
+  },
+  {
+    id: 'prio-sre',
+    rank: 8,
+    title: 'SRE·장애 대응',
+    summary: 'SLI/SLO·오류 예산·런북·사후 분석으로 복구 시간과 재발을 줄인다.',
+    stageNumber: 10,
+    stationId: 'incident-recovery',
+    techId: 'incident-response',
+  },
+  {
+    id: 'prio-security',
+    rank: 9,
+    title: '보안·가드레일',
+    summary: 'OWASP·최소 권한·시크릿 격리·프롬프트 주입 방어·사람 승인으로 사고를 막는다.',
+    stageNumber: 8,
+    stationId: 'review-security',
+    techId: 'prompt-injection-defense',
+  },
+  {
+    id: 'prio-cicd',
+    rank: 10,
+    title: 'CI/CD 자동화',
+    summary: 'PR마다 자동 검사·빌드·브랜치 보호·롤백 경로를 강제한다.',
+    stageNumber: 9,
+    stationId: 'cicd',
+    techId: 'github-actions',
+  },
+  {
+    id: 'prio-transactions',
+    rank: 11,
+    title: '트랜잭션·데이터 정합성',
+    summary: 'ACID 트랜잭션과 DB 고유 제약으로 동시 요청·중복 저장을 차단한다.',
+    stageNumber: 7,
+    stationId: 'data-storage',
+    techId: 'acid-transactions',
+  },
+  {
+    id: 'prio-dr',
+    rank: 12,
+    title: '재해복구·백업 훈련',
+    summary: 'RTO/RPO 목표에 맞춰 실제 복원 훈련과 데이터 대사를 주기적으로 검증한다.',
+    stageNumber: 10,
+    stationId: 'incident-recovery',
+    techId: 'disaster-recovery-rto-rpo',
+  },
+  {
+    id: 'prio-mcp-skills',
+    rank: 13,
+    title: 'MCP·Skills 표준 연결',
+    summary: '표준 도구 프로토콜(MCP)과 프로젝트 규칙(Skills·AGENTS.md)으로 에이전트를 안전 연결한다.',
+    stageNumber: 11,
+    stationId: 'agents-orchestration',
+    techId: 'mcp-protocol',
+  },
+  {
+    id: 'prio-llmops',
+    rank: 14,
+    title: 'LLMOps·토큰 FinOps',
+    summary: '근거 연결·스트리밍·모델 서빙·프롬프트 캐싱·비용 대비 성공률을 운영한다.',
+    stageNumber: 11,
+    stationId: 'ai-product',
+    techId: 'llmops-mlops',
+  },
+  {
+    id: 'prio-iac',
+    rank: 15,
+    title: 'IaC (코드형 인프라)',
+    summary: '서버·네트워크·컨테이너 구성을 코드로 선언해 반복 배포와 복구를 일관화한다.',
+    stageNumber: 9,
+    stationId: 'deployment',
+    techId: 'iac-concept',
+  },
+];
+
+/**
+ * 학습자 성장 7단계.
+ * 주의: 공인 자격이나 공식 평가 척도가 아니며, 학습 범위를 고르는 선택 가이드다.
+ */
+export const GROWTH_STAGES: GrowthStage[] = [
+  {
+    level: 1,
+    title: '사용자',
+    focus: 'AI의 한계와 환각을 이해하고 명확한 질문·출처 확인으로 결과를 검증한다.',
+    recommendedStages: [1, 2],
+    keyStationIds: ['ai-fundamentals', 'discovery-planning'],
+  },
+  {
+    level: 2,
+    title: '활용자',
+    focus: '명세·예시·구조화 출력과 Git·개발 환경으로 작은 도구를 스스로 만든다.',
+    recommendedStages: [2, 3, 4],
+    keyStationIds: ['discovery-planning', 'dev-environment'],
+  },
+  {
+    level: 3,
+    title: '개발자',
+    focus: '화면·API·DB를 연결해 실제 동작하는 MVP 웹 서비스를 구현한다.',
+    recommendedStages: [5, 6, 7],
+    keyStationIds: ['frontend', 'backend', 'data-storage'],
+  },
+  {
+    level: 4,
+    title: '엔지니어',
+    focus: '자동 테스트·보안 리뷰·CI/CD·컨테이너 배포로 깨지지 않는 전달 체계를 세운다.',
+    recommendedStages: [8, 9],
+    keyStationIds: ['testing-qa', 'review-security', 'cicd', 'deployment'],
+  },
+  {
+    level: 5,
+    title: '에이전트 설계자',
+    focus: '도구 호출·MCP·RAG·사람 승인 가드레일·AI 평가로 신뢰 가능한 AI 기능을 설계한다.',
+    recommendedStages: [11],
+    keyStationIds: ['agents-orchestration', 'ai-product'],
+  },
+  {
+    level: 6,
+    title: '시스템 아키텍트',
+    focus: '도메인 경계·성능 프로파일링·토큰 FinOps·장기 기술 부채를 균형 있게 결정한다.',
+    recommendedStages: [3, 12],
+    keyStationIds: ['architecture-design', 'optimization-finops', 'project-management'],
+  },
+  {
+    level: 7,
+    title: '자율 운영 체계 설계자',
+    focus: '관측·SRE·자동 복구·재해복구·거버넌스를 엮어 안전하게 자가 진화하는 운영 체계를 구축한다.',
+    recommendedStages: [10, 12],
+    keyStationIds: ['operations-observability', 'incident-recovery', 'project-management'],
   },
 ];
