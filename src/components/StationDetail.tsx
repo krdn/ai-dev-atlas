@@ -3,8 +3,10 @@ import {
   getStationTechnologies,
   LINE_BY_ID,
   SOURCE_BY_ID,
+  SOURCE_RELATION_META,
   STATION_BY_ID,
   TIER_META,
+  VERIFICATION_STATUS_META,
 } from '../data';
 import type { GoalPath, ImportanceTier, Station } from '../types/atlas';
 import { DuplicateSignupMiniLab } from './DuplicateSignupMiniLab';
@@ -321,8 +323,12 @@ export function StationDetail({
                         target="_blank"
                         rel="noreferrer"
                         className="tech-src-link"
+                        title={`${SOURCE_RELATION_META[tech.sourceRelation].label} · ${techSource.title} (${techSource.url})`}
                       >
-                        원문: {techSource.organization}
+                        [{SOURCE_RELATION_META[tech.sourceRelation].label}] {techSource.title}
+                        {techSource.verificationStatus !== 'verified'
+                          ? ` (${VERIFICATION_STATUS_META[techSource.verificationStatus].shortLabel})`
+                          : ''}
                         <span className="sr-only"> (새 탭에서 열림)</span>
                       </a>
                     )}
@@ -385,7 +391,7 @@ export function StationDetail({
 
       {/* 공식 출처 */}
       <div className="detail-section">
-        <h3>공식 출처와 확인일</h3>
+        <h3>분야 대표 출처와 확인 상태</h3>
         <ul className="source-list">
           {sources.map((src) => (
             <li key={src.id} className="source-item">
@@ -394,7 +400,8 @@ export function StationDetail({
                 <span className="sr-only"> (새 탭에서 열림)</span>
               </a>
               <div className="source-meta">
-                {src.organization} · 확인일 {src.lastVerifiedAt}
+                {src.organization} · {VERIFICATION_STATUS_META[src.verificationStatus].label}
+                {src.lastVerifiedAt ? ` (${src.lastVerifiedAt})` : ''}
               </div>
             </li>
           ))}

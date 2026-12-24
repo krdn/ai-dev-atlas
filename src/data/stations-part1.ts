@@ -59,7 +59,14 @@ export const STATIONS_PART_1: Station[] = [
       'ai-evals',
     ],
     techIds: [],
-    sourceIds: ['src-nesbit-adesope-2006', 'src-wwc-guide-1', 'src-openai-evals', 'src-anthropic-agents'],
+    sourceIds: [
+      'src-openai-docs',
+      'src-anthropic-docs',
+      'src-openai-evals',
+      'src-anthropic-context',
+      'src-nesbit-adesope-2006',
+      'src-wwc-guide-1',
+    ],
   },
   {
     id: 'discovery-planning',
@@ -119,7 +126,7 @@ export const STATIONS_PART_1: Station[] = [
       'feasibility-risk-cost',
     ],
     techIds: [],
-    sourceIds: ['src-shneiderman-1996', 'src-nesbit-adesope-2006'],
+    sourceIds: ['src-atlassian-agile', 'src-agile-manifesto', 'src-finops'],
   },
   {
     id: 'architecture-design',
@@ -179,7 +186,7 @@ export const STATIONS_PART_1: Station[] = [
       'threat-modeling',
     ],
     techIds: [],
-    sourceIds: ['src-openapi', 'src-owasp-asvs'],
+    sourceIds: ['src-martinfowler-arch', 'src-c4model', 'src-openapi', 'src-owasp-threat', 'src-adr'],
   },
   {
     id: 'dev-environment',
@@ -239,7 +246,7 @@ export const STATIONS_PART_1: Station[] = [
       'env-variables',
     ],
     techIds: [],
-    sourceIds: ['src-git-docs', 'src-github-actions', 'src-docker-docs'],
+    sourceIds: ['src-git-docs', 'src-bash-manual', 'src-github-docs', 'src-devcontainers', 'src-docker-docs'],
   },
   {
     id: 'frontend',
@@ -299,7 +306,7 @@ export const STATIONS_PART_1: Station[] = [
       'wcag-aria',
     ],
     techIds: [],
-    sourceIds: ['src-shneiderman-1996', 'src-wai-complex', 'src-wcag-22', 'src-mdn-web'],
+    sourceIds: ['src-mdn-web', 'src-react-docs', 'src-typescript-docs', 'src-wcag-22', 'src-wai-complex', 'src-shneiderman-1996'],
   },
   {
     id: 'backend',
@@ -359,7 +366,7 @@ export const STATIONS_PART_1: Station[] = [
       'rate-limiting',
     ],
     techIds: [],
-    sourceIds: ['src-openapi', 'src-mdn-web'],
+    sourceIds: ['src-rfc-http', 'src-openapi', 'src-mdn-idempotent', 'src-oauth2', 'src-cron'],
   },
   {
     id: 'data-storage',
@@ -419,7 +426,7 @@ export const STATIONS_PART_1: Station[] = [
       'backup-restore',
     ],
     techIds: [],
-    sourceIds: ['src-postgresql'],
+    sourceIds: ['src-postgresql', 'src-sqlite', 'src-redis', 'src-sqlx'],
   },
   {
     id: 'agents-orchestration',
@@ -479,7 +486,7 @@ export const STATIONS_PART_1: Station[] = [
       'rag-embedding-retrieval',
     ],
     techIds: [],
-    sourceIds: ['src-anthropic-agents', 'src-mcp-spec', 'src-playwright'],
+    sourceIds: ['src-anthropic-agents', 'src-mcp-spec', 'src-a2a', 'src-agents-md', 'src-playwright'],
   },
   {
     id: 'testing-qa',
@@ -539,6 +546,6 @@ export const STATIONS_PART_1: Station[] = [
       'ai-evals',
     ],
     techIds: [],
-    sourceIds: ['src-wwc-guide-1', 'src-wai-complex', 'src-wcag-22', 'src-playwright', 'src-openai-evals'],
+    sourceIds: ['src-playwright', 'src-vitest', 'src-pytest', 'src-cargo-test', 'src-wcag-22', 'src-openai-evals'],
   },
 ];

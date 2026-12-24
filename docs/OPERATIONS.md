@@ -6,13 +6,14 @@
 - **미검증 정보 자동 게시 금지**: 공식 출처 대조 결과는 항상 검토 가능한 **초안(Draft) PR**로만 제안하며, 사람의 확인과 자동 무결성 검증을 통과하기 전에는 `main`에 병합하거나 게시하지 않는다.
 - 주간 자동화(매주 월요일 오전 9시 KST)는 별도 외부 스케줄러에 이미 등록되어 있으므로 **이 저장소 내부에 중복 크론 스케줄러를 추가하지 않는다**.
 
-## 2. 주간 갱신 절차
+## 2. 주간 갱신 절차 및 검증 대상
 
-1. 공식 출처 레지스트리(`src/data/sources.ts` 및 정적 산출물 `data/source-registry.json`)에 등록된 모든 HTTPS URL을 조회해 HTTP 상태·리다이렉트·문서 제목·지문 변화를 대조한다.
+1. 공식 출처 레지스트리(`src/data/sources/sources-foundation.ts`, `sources-build.ts`, `sources-ops.ts`, `index.ts`가 집계하는 `SOURCE_REGISTRY`)에 등록된 모든 고유 HTTPS URL(현재 **225건**: `verified` 224건 · `restricted` 1건 · `unverified` 0건)을 조회해 HTTP 상태·리다이렉트·문서 제목·지문 변화를 대조한다.
+   - `verificationStatus: 'restricted'` 항목(현재 1건: `src-nesbit-adesope-2006`, SAGE DOI HTTP 403)은 `lastVerifiedAt: null`로 표기하며, 자동 조회만으로 확인 완료 처리하지 않고 수동 점검 대상으로 유지한다.
 2. 변경 감지 결과에 따라 아래와 같이 처리한다.
-   - **무변경 (`unchanged`)**: 기존 데이터와 `lastVerifiedAt`만 유지하고 불필요한 내용 변경 PR을 만들지 않는다.
-   - **유효한 변경 (`changed`)**: 변경된 공식 출처 ID, 영향받는 학습 역(`impactedStations`)과 목표 경로(`impactedGoals`), 변경 이력 항목 초안을 생성해 Draft PR로 제안한다.
-   - **잘못된 출처 (`invalid_source`) 또는 조회 실패 (`fetch_failed`)**: **기존 공개 원본을 절대 덮어쓰지 않고 보존**하며 실패 사유를 리포트에만 기록한다.
+   - **무변경 (`unchanged`)**: 이전 지문과 일치하고 HTTP 2xx가 확인된 경우에만 `lastVerifiedAt` 갱신 후보로 기록하며, 실제 내용 변경이 없으면 불필요한 PR을 만들지 않는다.
+   - **유효한 변경 (`changed`)**: 변경된 공식 출처 ID, 영향받는 학습 역(`impactedStationIds`)과 목표 경로(`impactedGoalIds`), 변경 이력 항목 초안을 생성해 Draft PR로 제안한다. 사람 검토 전까지 변경 항목의 `lastVerifiedAt`은 앞당기지 않는다.
+   - **잘못된 출처 (`invalid_source`) 또는 조회 실패 (`fetch_failed`)**: **기존 공개 원본을 절대 덮어쓰지 않고 100% 보존**하며 실패 사유를 리포트에만 기록한다.
 3. PR 병합 전 아래 검증 명령을 모두 통과해야 한다.
 
 ```bash
@@ -21,6 +22,25 @@ npm run typecheck
 npm run test
 npm run build
 ```
+
+## 2.1 출처 전수 점검 현황 (2026-12-24 기준)
+
+- **총 고유 출처 URL**: **225건** (중복 URL 0건, 미사용 고아 출처 0건, 350개 기술·도구 및 17개 분야 전체 연결)
+  - `verified` (HTTP 200 실측 확인): **224건** (`lastVerifiedAt: "2026-12-24"`)
+  - `restricted` (HTTP 403 자동화 접근 제한, 수동 확인 필요): **1건** (`src-nesbit-adesope-2006` SAGE DOI, `lastVerifiedAt: null`)
+  - `unverified` (미확인): **0건**
+- **기술별 출처 관계 구분 (350건)**:
+  - `official` (공식 원문): **213건** (선택 도구 139건 100% 포함 + 공식 명세/표준 개념 74건)
+  - `guide` (관련 해설): **110건** (개념을 직접 다루는 원저·표준 기구·엔지니어링 해설)
+  - `domain_reference` (분야 참고): **27건** (단일 도구 명세가 없는 범용 실무 방법론)
+- **실측 조사 중 대체 공식 근거로 교체한 7건과 사유**:
+  1. `src-cursor`: 기존 `docs.cursor.com`이 무관한 외부 도메인(`docs.grok.com`)으로 리다이렉트 → 공식 홈 `https://cursor.com/` (HTTP 200)
+  2. `src-openai-codex`: 기존 `developers.openai.com/codex`가 일반 문서 허브(`learn.chatgpt.com/docs`)로 리다이렉트 → 공식 저장소 `https://github.com/openai/codex` (HTTP 200)
+  3. `src-recharts`: `recharts.org/en-US/guide` 404 및 루트 이전 안내 → 공식 저장소 `https://github.com/recharts/recharts` (HTTP 200)
+  4. `src-trivy`: `trivy.dev/latest/` 404 → 공식 가이드 `https://trivy.dev/docs/latest/guide/` (HTTP 200)
+  5. `src-bash-manual`: `gnu.org/software/bash/manual/` 네트워크 도달 불가 → Bash 메인테이너 공식 미러 `https://tiswww.case.edu/php/chet/bash/bashref.html` (HTTP 200)
+  6. `src-mysql`: `dev.mysql.com/doc/refman/8.4/en/` 자동 조회 403 차단 → MySQL 공식 저장소 `https://github.com/mysql/mysql-server` (HTTP 200)
+  7. `src-spdx-licenses`: `opensource.org/licenses` 자동 조회 403 차단 → ISO/IEC 표준 SPDX 공식 라이선스 목록 `https://spdx.org/licenses/` (HTTP 200)
 
 ## 3. 갱신 검증 스크립트와 예시 픽스처 시험
 

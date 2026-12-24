@@ -39,10 +39,10 @@
 
 - **단일 원본 (`src/data/`)**:
   - `stations-part1.ts` / `stations-part2.ts`: 17개 분야 역(Station) 정의 — 고정 환승 노선도 좌표(`viewBox 0 0 940 476`), 12단계 학습 순서 매핑, 중요도(`essential`/`important`/`advanced`), 한 문장 쉬운 개념, 만드는 산출물과 다음 단계가 필요한 이유, 가상 동네 행사 신청 앱 예시, 사람 판단 vs AI 위임, 1문항 자가 실습(정답·성공 증거·선택지별 오답 피드백), 대표 기술 5종(`featuredTechIds`), 선행·후속 역 ID, 공식 출처 ID.
-  - `tech/catalog-*.ts`: 17개 분야 세부 개념과 예시 도구를 **서로 다른 기술끼리 뭉뚱그리지 않고 개별 1건씩 정의(총 350건: 핵심 원리 211건 + 선택 도구 139건)**. 같은 개념의 번역·영문 약칭만 `aliases`로 묶고, 여러 분야에 걸친 기술(`Zod`, `Docker`, `Playwright`, `Langfuse`, `TypeScript` 등)은 1회만 정의해 `stationIds`로 교차 연결한다. 모든 항목에 한 줄 뜻(`summary`), 사용 문제(`whenToUse`), 원리/선택 도구 구분(`kind`), 공식 원문 출처(`sourceId`)를 포함한다.
+  - `tech/catalog-*.ts`: 17개 분야 세부 개념과 예시 도구를 **서로 다른 기술끼리 뭉뚱그리지 않고 개별 1건씩 정의(총 350건: 핵심 원리 211건 + 선택 도구 139건)**. 같은 개념의 번역·영문 약칭만 `aliases`로 묶고, 여러 분야에 걸친 기술(`Zod`, `Docker`, `Playwright`, `Langfuse`, `TypeScript` 등)은 1회만 정의해 `stationIds`로 교차 연결한다. 모든 항목에 한 줄 뜻(`summary`), 사용 문제(`whenToUse`), 원리/선택 도구 구분(`kind`), 공식 원문 출처(`sourceId`)와 관계 구분(`sourceRelation`: `official` 213건 / `guide` 110건 / `domain_reference` 27건)을 포함한다.
   - `goals.ts`: 5개 일상어 목표 경로 — 정방향 3종(`첫 서비스 만들기`, `AI 도우미 만들기`, `자동화·보안 갖추기`) + 역방향 사고 복구 2종(`신청이 두 번 됐어요`, `배포 후 502가 나요`). 특히 `신청이 두 번 됐어요` 경로에는 방어 계층을 직접 켜고 끄며 2회 요청 결과를 비교하는 미니 실험(`DuplicateSignupMiniLab`)을 결합.
   - `stages.ts`: **12단계 추천 순서**, **핵심 15개 우선순위**(컨텍스트·명세·시스템 설계·에이전트 조율·AI 평가·테스트 자동화·관측·SRE·보안/가드레일·CI/CD·트랜잭션·재해복구·MCP/Skills·LLMOps·IaC), **학습자 성장 7단계**(공인 척도가 아닌 선택 학습 가이드 명시) 통합.
-  - `sources.ts`: 공식 HTTPS 출처 21건 레지스트리와 변경 이력(`changeLog`).
+  - `sources/` (`sources-foundation.ts`, `sources-build.ts`, `sources-ops.ts`, `index.ts`): 중복 없는 고유 공식 HTTPS 출처 **225건** 레지스트리(HTTP 200 직접 확인 224건 · HTTP 403 접근 제한 1건 `src-nesbit-adesope-2006` · 미확인 0건)와 변경 이력(`changeLog`). 분야 대표 자료 일괄 대입을 제거해 모든 선택 도구 139건을 전용 공식 원문에 직접 연결했다(대체 공식 근거 7건 사유는 [OPERATIONS.md](../OPERATIONS.md) 참조).
 
 ### 3.1 카탈로그 세분화 전·후 분야별 수 및 통합 근거
 

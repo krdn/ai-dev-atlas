@@ -59,7 +59,7 @@ export const STATIONS_PART_2: Station[] = [
       'privacy-pii',
     ],
     techIds: [],
-    sourceIds: ['src-owasp-asvs', 'src-mdn-web'],
+    sourceIds: ['src-owasp-asvs', 'src-owasp-top10', 'src-owasp-llm', 'src-cisa-sbom', 'src-ietf-tls'],
   },
   {
     id: 'cicd',
@@ -119,7 +119,7 @@ export const STATIONS_PART_2: Station[] = [
       'feature-flags',
     ],
     techIds: [],
-    sourceIds: ['src-github-actions'],
+    sourceIds: ['src-github-actions', 'src-opengitops', 'src-martinfowler-flags'],
   },
   {
     id: 'deployment',
@@ -179,7 +179,7 @@ export const STATIONS_PART_2: Station[] = [
       'iac-concept',
     ],
     techIds: [],
-    sourceIds: ['src-docker-docs'],
+    sourceIds: ['src-docker-docs', 'src-docker-compose', 'src-systemd', 'src-nginx', 'src-terraform', 'src-kubernetes-docs'],
   },
   {
     id: 'operations-observability',
@@ -239,7 +239,7 @@ export const STATIONS_PART_2: Station[] = [
       'opentelemetry',
     ],
     techIds: [],
-    sourceIds: ['src-opentelemetry', 'src-google-sre'],
+    sourceIds: ['src-opentelemetry', 'src-prometheus', 'src-grafana', 'src-google-sre'],
   },
   {
     id: 'incident-recovery',
@@ -299,7 +299,7 @@ export const STATIONS_PART_2: Station[] = [
       'data-reconciliation',
     ],
     techIds: [],
-    sourceIds: ['src-google-sre', 'src-postgresql', 'src-git-docs'],
+    sourceIds: ['src-google-sre', 'src-postgresql', 'src-git-bisect', 'src-principles-chaos'],
   },
   {
     id: 'optimization-finops',
@@ -359,7 +359,7 @@ export const STATIONS_PART_2: Station[] = [
       'finops',
     ],
     techIds: [],
-    sourceIds: ['src-postgresql', 'src-opentelemetry', 'src-openai-evals'],
+    sourceIds: ['src-finops', 'src-web-dev-perf', 'src-postgresql', 'src-opentelemetry', 'src-openai-evals'],
   },
   {
     id: 'ai-product',
@@ -419,7 +419,7 @@ export const STATIONS_PART_2: Station[] = [
       'llmops-mlops',
     ],
     techIds: [],
-    sourceIds: ['src-openai-evals', 'src-anthropic-agents', 'src-mcp-spec'],
+    sourceIds: ['src-openai-docs', 'src-anthropic-docs', 'src-vllm', 'src-huggingface-peft', 'src-graphrag'],
   },
   {
     id: 'project-management',
@@ -479,6 +479,6 @@ export const STATIONS_PART_2: Station[] = [
       'governance-approval-resources',
     ],
     techIds: [],
-    sourceIds: ['src-github-actions', 'src-google-sre'],
+    sourceIds: ['src-agile-manifesto', 'src-atlassian-agile', 'src-spdx-licenses', 'src-martinfowler-debt', 'src-github-docs'],
   },
 ];

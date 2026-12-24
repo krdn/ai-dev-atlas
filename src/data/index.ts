@@ -1,7 +1,15 @@
-import type { AtlasDataset, ImportanceTier, Station, TechnologyItem } from '../types/atlas';
+import type {
+  AtlasDataset,
+  ImportanceTier,
+  SourceRecord,
+  SourceRelation,
+  SourceVerificationStatus,
+  Station,
+  TechnologyItem,
+} from '../types/atlas';
 import { GOAL_PATHS } from './goals';
 import { TRANSIT_LINES } from './lines';
-import { CHANGE_LOG, SOURCE_REGISTRY } from './sources';
+import { CHANGE_LOG, RAW_SOURCE_REGISTRY } from './sources';
 import { CORE_PRIORITIES, GROWTH_STAGES, LEARNING_STAGES } from './stages';
 import { STATIONS_PART_1 } from './stations-part1';
 import { STATIONS_PART_2 } from './stations-part2';
@@ -14,7 +22,6 @@ export {
   GOAL_PATHS,
   TRANSIT_LINES,
   CHANGE_LOG,
-  SOURCE_REGISTRY,
   LEARNING_STAGES,
   CORE_PRIORITIES,
   GROWTH_STAGES,
@@ -27,7 +34,7 @@ export const TECHNOLOGIES: TechnologyItem[] = [
   ...CATALOG_SCALE,
 ];
 
-// 단일 카탈로그(tech.stationIds)를 기준으로 각 역의 techIds를 자동 동기화해 양방향 정합성 보장
+// 단일 카탈로그(tech.stationIds)를 기준으로 각 역의 techIds 자동 동기화
 const techIdsByStation = new Map<string, string[]>();
 for (const tech of TECHNOLOGIES) {
   for (const sid of tech.stationIds) {
@@ -42,8 +49,32 @@ export const STATIONS: Station[] = [...STATIONS_PART_1, ...STATIONS_PART_2].map(
   techIds: techIdsByStation.get(station.id) ?? [],
 }));
 
+// 각 출처가 실제 연결된 역(station.sourceIds + tech.sourceId → tech.stationIds)을 자동 집계
+const impactedBySource = new Map<string, Set<string>>();
+for (const station of STATIONS) {
+  for (const srcId of station.sourceIds) {
+    const set = impactedBySource.get(srcId) ?? new Set<string>();
+    set.add(station.id);
+    impactedBySource.set(srcId, set);
+  }
+}
+for (const tech of TECHNOLOGIES) {
+  const set = impactedBySource.get(tech.sourceId) ?? new Set<string>();
+  for (const sid of tech.stationIds) set.add(sid);
+  impactedBySource.set(tech.sourceId, set);
+}
+
+const stationOrderById = new Map(STATIONS.map((st) => [st.id, st.order]));
+
+export const SOURCE_REGISTRY: SourceRecord[] = RAW_SOURCE_REGISTRY.map((raw) => ({
+  ...raw,
+  impactedStationIds: Array.from(impactedBySource.get(raw.id) ?? []).sort(
+    (a, b) => (stationOrderById.get(a) ?? 99) - (stationOrderById.get(b) ?? 99),
+  ),
+}));
+
 export const ATLAS_DATA: AtlasDataset = {
-  version: '0.2.0',
+  version: '0.3.0',
   lastUpdatedAt: '2026-12-24',
   lines: TRANSIT_LINES,
   stations: STATIONS,
@@ -88,6 +119,30 @@ export const TIER_META: Record<
     shortLabel: '심화',
     description: '트래픽·조직·특수 요구가 커졌을 때 선택적으로 도입하는 확장 전략',
   },
+};
+
+export const SOURCE_RELATION_META: Record<SourceRelation, { label: string; description: string }> = {
+  official: {
+    label: '공식 원문',
+    description: '해당 도구·언어·표준의 공식 개발사 또는 표준화 기구 문서',
+  },
+  guide: {
+    label: '관련 해설',
+    description: '해당 개념을 직접 다루는 원저·표준 기구·권위 있는 엔지니어링 해설',
+  },
+  domain_reference: {
+    label: '분야 참고',
+    description: '단일 명세가 없는 실무 방법론을 다루는 분야 대표 참고 자료',
+  },
+};
+
+export const VERIFICATION_STATUS_META: Record<
+  SourceVerificationStatus,
+  { label: string; shortLabel: string }
+> = {
+  verified: { label: 'HTTP 확인됨', shortLabel: '확인됨' },
+  restricted: { label: '접근 제한(수동 확인 필요)', shortLabel: '접근 제한' },
+  unverified: { label: '미확인', shortLabel: '미확인' },
 };
 
 /** 역에 연결된 단일 정의 기술 목록을 조회 (대표 featured 항목 우선 정렬) */

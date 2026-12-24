@@ -76,6 +76,12 @@ export interface Station {
   sourceIds: string[];
 }
 
+/** 기술 항목과 연결 출처의 관계 구분 */
+export type SourceRelation = 'official' | 'guide' | 'domain_reference';
+
+/** 출처 URL 실제 검증 상태 */
+export type SourceVerificationStatus = 'verified' | 'restricted' | 'unverified';
+
 /** 중복 없이 1회 정의되는 개별 기술·선택지 도구 */
 export interface TechnologyItem {
   id: string;
@@ -92,8 +98,10 @@ export interface TechnologyItem {
   selectionNote: string;
   /** 이 기술이 쓰이는 분야 역 ID 목록 */
   stationIds: string[];
-  /** 신뢰할 수 있는 공식 원문 출처 ID */
+  /** 연결된 공식 출처 ID */
   sourceId: string;
+  /** 원문(공식 문서·표준) / 관련 해설 / 분야 참고 구분 */
+  sourceRelation: SourceRelation;
 }
 
 export interface GoalStep {
@@ -160,7 +168,9 @@ export interface SourceRecord {
   organization: string;
   title: string;
   url: string;
-  lastVerifiedAt: string;
+  verificationStatus: SourceVerificationStatus;
+  /** 실제 확인된 경우에만 YYYY-MM-DD, 미확인·접근 제한 시 null */
+  lastVerifiedAt: string | null;
   verificationNote: string;
   impactedStationIds: string[];
 }

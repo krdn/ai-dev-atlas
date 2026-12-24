@@ -33,6 +33,7 @@ describe('AI Dev Atlas 데이터 무결성 및 전 범위 검증', () => {
     expect(ATLAS_DATA.stages).toHaveLength(12);
     expect(ATLAS_DATA.corePriorities).toHaveLength(15);
     expect(ATLAS_DATA.growthStages).toHaveLength(7);
+    expect(ATLAS_DATA.technologies).toHaveLength(350);
 
     for (const prio of ATLAS_DATA.corePriorities) {
       expect(STATION_BY_ID.has(prio.stationId), `priority ${prio.id} station`).toBe(true);
@@ -117,9 +118,24 @@ describe('AI Dev Atlas 데이터 무결성 및 전 범위 검증', () => {
       }
     }
 
+    const seenUrls = new Set<string>();
     for (const src of ATLAS_DATA.sources) {
       expect(isValidOfficialHttpsUrl(src.url), `출처 URL: ${src.url}`).toBe(true);
-      expect(/^\d{4}-\d{2}-\d{2}$/.test(src.lastVerifiedAt)).toBe(true);
+      expect(seenUrls.has(src.url), `중복 출처 URL: ${src.url}`).toBe(false);
+      seenUrls.add(src.url);
+      expect(
+        src.impactedStationIds.length,
+        `미사용 고아 출처: ${src.id}`,
+      ).toBeGreaterThanOrEqual(1);
+      if (src.verificationStatus === 'verified') {
+        expect(src.lastVerifiedAt, `verified 출처 확인일 누락: ${src.id}`).not.toBeNull();
+        expect(/^\d{4}-\d{2}-\d{2}$/.test(src.lastVerifiedAt ?? '')).toBe(true);
+      } else {
+        expect(
+          src.lastVerifiedAt,
+          `미확인/접근제한 출처(${src.id})는 확인일을 과장 표기하면 안 됩니다`,
+        ).toBeNull();
+      }
     }
 
     for (const entry of ATLAS_DATA.changeLog) {
@@ -191,6 +207,84 @@ describe('AI Dev Atlas 데이터 무결성 및 전 범위 검증', () => {
       'testing-qa',
       'operations-observability',
     ]);
+  });
+
+  it('회귀 검증: 개별 도구(SQLx·Cargo·cargo test·Figma·Playwright 등)는 분야 대표 자료가 아닌 전용 공식 원문에 연결된다', () => {
+    // 모든 선택 도구(kind === 'tool')는 공식 원문(official)으로 연결되어야 함
+    for (const tech of ATLAS_DATA.technologies) {
+      if (tech.kind === 'tool') {
+        expect(tech.sourceRelation, `도구 ${tech.id}는 official이어야 함`).toBe('official');
+      }
+    }
+
+    const assertToolSource = (
+      techId: string,
+      expectedUrl: string,
+      forbiddenSubstrings: string[] = [],
+    ) => {
+      const tech = TECH_BY_ID.get(techId);
+      expect(tech, `기술 누락: ${techId}`).toBeDefined();
+      const src = SOURCE_BY_ID.get(tech!.sourceId);
+      expect(src, `출처 누락: ${techId} -> ${tech!.sourceId}`).toBeDefined();
+      expect(tech!.sourceRelation, `${techId} sourceRelation`).toBe('official');
+      expect(src!.verificationStatus, `${techId} 출처 확인 상태`).toBe('verified');
+      expect(src!.url, `${techId} 공식 URL 불일치`).toBe(expectedUrl);
+      for (const bad of forbiddenSubstrings) {
+        expect(src!.url, `${techId}에 부적절한 URL(${bad}) 연결됨`).not.toContain(bad);
+      }
+    };
+
+    // 소유자·총괄이 직접 발견한 실제 오류 4건 + 대조군 Playwright
+    assertToolSource('sqlx', 'https://docs.rs/sqlx/latest/sqlx/', ['postgresql.org']);
+    assertToolSource('cargo', 'https://doc.rust-lang.org/cargo/', ['github.com/en/actions']);
+    assertToolSource('cargo-test', 'https://doc.rust-lang.org/cargo/commands/cargo-test.html', [
+      'github.com/en/actions',
+    ]);
+    assertToolSource(
+      'figma',
+      'https://help.figma.com/hc/en-us/categories/360002042553-Figma-Design',
+      ['umd.edu'],
+    );
+    assertToolSource('playwright', 'https://playwright.dev/docs/intro');
+
+    // Cargo 설명이 패키지·빌드 시스템(Cargo)과 툴체인 관리자(rustup)를 혼동하지 않는지 검증
+    const cargo = TECH_BY_ID.get('cargo')!;
+    expect(cargo.summary).toContain('패키지 매니저');
+    expect(cargo.summary).toContain('빌드');
+    expect(cargo.summary).toContain('rustup');
+
+    // 주요 도구 공식 원문 교차 검증
+    assertToolSource('cursor', 'https://cursor.com/', ['grok.com']);
+    assertToolSource('codex', 'https://github.com/openai/codex', ['learn.chatgpt.com']);
+    assertToolSource('claude-code', 'https://code.claude.com/docs/en/overview');
+    assertToolSource('recharts', 'https://github.com/recharts/recharts');
+    assertToolSource('trivy', 'https://trivy.dev/docs/latest/guide/');
+    assertToolSource('sqlite', 'https://www.sqlite.org/docs.html');
+    assertToolSource('prisma', 'https://www.prisma.io/docs');
+    assertToolSource('drizzle', 'https://orm.drizzle.team/docs/overview');
+    assertToolSource('vitest', 'https://vitest.dev/guide/');
+    assertToolSource('jest', 'https://jestjs.io/docs/getting-started');
+    assertToolSource('pytest', 'https://docs.pytest.org/en/stable/');
+    assertToolSource('terraform', 'https://developer.hashicorp.com/terraform/docs');
+    assertToolSource('prometheus', 'https://prometheus.io/docs/introduction/overview/');
+    assertToolSource('grafana', 'https://grafana.com/docs/grafana/latest/');
+    assertToolSource('sentry', 'https://docs.sentry.io/');
+    assertToolSource('langfuse', 'https://langfuse.com/docs');
+    assertToolSource('infisical', 'https://infisical.com/docs/documentation/getting-started/introduction');
+    assertToolSource('hashicorp-vault', 'https://developer.hashicorp.com/vault/docs');
+    assertToolSource('nginx', 'https://nginx.org/en/docs/');
+    assertToolSource('caddy', 'https://caddyserver.com/docs/');
+    assertToolSource('traefik', 'https://doc.traefik.io/traefik/');
+    assertToolSource('tailscale', 'https://tailscale.com/kb');
+    assertToolSource('wireguard', 'https://www.wireguard.com/');
+    assertToolSource('n8n', 'https://docs.n8n.io/');
+    assertToolSource('dify', 'https://docs.dify.ai/');
+    assertToolSource('langgraph', 'https://langchain-ai.github.io/langgraph/');
+
+    // 분야 대표 자료의 무관한 역 일괄 대입이 제거되었는지 검증
+    expect(STATION_BY_ID.get('discovery-planning')?.sourceIds).not.toContain('src-shneiderman-1996');
+    expect(STATION_BY_ID.get('dev-environment')?.sourceIds).not.toContain('src-github-actions');
+    expect(STATION_BY_ID.get('project-management')?.sourceIds).not.toContain('src-github-actions');
   });
 
   it('공개 데이터 원본에 사적 경로·내부 IP·비밀 토큰·시험 픽스처 값이 섞이지 않았다', () => {

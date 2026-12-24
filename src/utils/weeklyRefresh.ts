@@ -212,6 +212,7 @@ export function evaluateWeeklyRefresh(params: {
       const candidate = nextById.get(existing.id);
       if (candidate) {
         candidate.lastVerifiedAt = updatedDate;
+        candidate.verificationStatus = 'verified';
       }
       continue;
     }

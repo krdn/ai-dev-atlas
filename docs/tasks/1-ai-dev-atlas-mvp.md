@@ -41,12 +41,18 @@
     2. 12단계 추천 순서 + **핵심 15개 우선순위** + **학습자 성장 7단계**(비공인 선택 가이드 명시) 통합
     3. PC(1440×900)·모바일(390×844) 지도·첫 행동 중심 UI 개편: 1줄 헤더 + 슬림 일상어 목표(지도 상단 340px→138px), PC 역명 실측 18px(>=14px)/본문 16.32px, 구현 용어 제거(`목록으로 보기`), 모바일 첫 화면 선택 목표 첫 행동·세로 순서 우선 표시, 중복 신청 2회 미니 실습 시뮬레이터(`DuplicateSignupMiniLab`)
     4. 오프라인 `file://` 단일 자체완결 HTML 생성기(`scripts/build-standalone-preview.mjs`) 및 `file://` 공유 시 로컬 경로 미노출 보안 처리
+  - **출처 전수 교정 및 회귀 보강(Draft PR #2 `94dd4ad8` 후속)**:
+    1. 350개 기술·도구 및 17개 분야 전체 출처 전수 대조: 분야 대표 자료 일괄 대입 제거, 고유 HTTPS 출처 **225건**(HTTP 200 확인 224건 · HTTP 403 접근 제한 1건 `src-nesbit-adesope-2006` · 미확인 0건, 중복 URL 0건, 미사용 고아 출처 0건)으로 확장·모듈화(`src/data/sources/`).
+    2. 실제 오류 4건 수정 및 설명 교정: `SQLx` → `https://docs.rs/sqlx/latest/sqlx/`, `Cargo` → `https://doc.rust-lang.org/cargo/`(패키지 매니저·빌드 시스템과 `rustup` 툴체인 관리자 구분), `cargo test` → `https://doc.rust-lang.org/cargo/commands/cargo-test.html`, `Figma` → `https://help.figma.com/hc/en-us/categories/360002042553-Figma-Design`, 대조군 `Playwright` 유지.
+    3. 리다이렉트·404·403 확인된 7건(`Cursor`, `Codex`, `Recharts`, `Trivy`, `Bash`, `MySQL`, `SPDX`)을 HTTP 200 공식 프로젝트/표준 근거로 대체하고 사유를 `docs/OPERATIONS.md`에 기록.
+    4. UI에 출처 관계 배지(`공식 원문` 213건 · `관련 해설` 110건 · `분야 참고` 27건) 및 검증 상태(`HTTP 확인됨` / `접근 제한` / `미확인`) 표시, `출처·갱신` 화면에 검색·분야·분류·상태 필터 및 중복 제거 테이블 도입.
+    5. `tests/data-integrity.test.ts`에 `SQLx`/`Cargo`/`cargo test`/`Figma`/`Playwright` 및 26개 주요 도구 공식 원문 회귀 테스트·중복 URL 차단·미확인 출처 확인일 과장 차단 테스트 추가.
 - 검사 명령·결과·대상 SHA:
   - `gon-workflow ready .` (`46906e2d`) 및 `gon-workflow implementation-ready .`: 통과
-  - `npm run verify:data && npm run typecheck && npm run test && npm run build`: 3개 파일 12건 통과(추가 도구 포함 별칭 검색·`file://` 공유 프라이버시 검증 포함), `dist/index.html` 상대 경로 `./assets/`, `npm audit` 0건
+  - `npm run verify:data && npm run typecheck && npm run test && npm run build`: 3개 파일 13건 통과(350개 기술 유지, 225개 고유 출처 무결성, SQLx/Cargo/cargo test/Figma 회귀 테스트, `file://` 공유 프라이버시 검증 포함), `dist/index.html` 상대 경로 `./assets/`
   - `node scripts/weekly-refresh-check.mjs --fixture tests/fixtures/weekly-refresh-sample.json`: 4시나리오 Fail-Closed 통과(`preserveExistingData: true`)
-  - `file://` 오프라인 단일 HTML 실브라우저 검증(PC 1440×900 & 모바일 390×844): 상단 138px, 역명 18px, 본문 16.32px, 350개 기술 표기 일치, 중복 신청 미니 실험 `2건→1건`, 오답/정답 피드백·새로고침 진척 복원, 공유 시 사적 경로 미노출, 모바일 첫 화면 역추적 순서, 콘솔 오류 0
-  - 민감정보·개인 경로 스캔: 공개 커밋 대상 0건(`STAGED_PRIVACY_CLEAN`)
+  - `file://` 오프라인 단일 HTML(`v4`) 및 동적 `127.0.0.1` 실브라우저 검증(PC 1440×900 & 모바일 390×844): 검색→공식 원문 링크 제목·주소·분야 이동(SQLx·Cargo·cargo test·Figma·Playwright), 225건 고유 출처·필터, PC/모바일 핵심 흐름, 콘솔 오류 0
+  - 민감정보·개인 경로 스캔: 공개 커밋 대상 및 오프라인 단일 HTML 0건(`STAGED_PRIVACY_CLEAN`)
   - `.project-atlas` 조회: 신규 저장소로 미생성(`DIR_NOT_FOUND`) 확인
 - 미검증·남은 작업:
   - 실제 사람 사용자 대상 사용성 테스트 과제(H1~H4): `NOT_RUN`

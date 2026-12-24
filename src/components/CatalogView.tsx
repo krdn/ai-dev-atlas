@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { ATLAS_DATA, SOURCE_BY_ID, STATION_BY_ID, STATIONS, TIER_META } from '../data';
+import {
+  ATLAS_DATA,
+  SOURCE_BY_ID,
+  SOURCE_RELATION_META,
+  STATION_BY_ID,
+  STATIONS,
+  TIER_META,
+  VERIFICATION_STATUS_META,
+} from '../data';
 import type { TechKind, TechnologyItem } from '../types/atlas';
 
 interface CatalogViewProps {
@@ -112,8 +120,12 @@ export function CatalogView({ technologies, query, onJumpToTech }: CatalogViewPr
                       target="_blank"
                       rel="noreferrer"
                       className="tech-src-link"
+                      title={`${SOURCE_RELATION_META[tech.sourceRelation].label} · ${source.title} (${source.url})`}
                     >
-                      원문: {source.organization}
+                      [{SOURCE_RELATION_META[tech.sourceRelation].label}] {source.title}
+                      {source.verificationStatus !== 'verified'
+                        ? ` (${VERIFICATION_STATUS_META[source.verificationStatus].shortLabel})`
+                        : ''}
                       <span className="sr-only"> (새 탭에서 열림)</span>
                     </a>
                   )}
