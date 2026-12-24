@@ -7,10 +7,12 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
+    "build:standalone": "node scripts/build-standalone-preview.mjs",
     "preview": "vite preview --host 127.0.0.1",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "verify:data": "vitest run tests/data-integrity.test.ts tests/weekly-refresh.test.ts"
+    "verify:data": "vitest run tests/data-integrity.test.ts tests/weekly-refresh.test.ts",
+    "verify:weekly": "node scripts/weekly-refresh-check.mjs --fixture tests/fixtures/weekly-refresh-sample.json --expect-fail-closed"
   },
   "dependencies": {
     "react": "^19.1.0",
@@ -21,6 +23,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.4.1",
+    "esbuild": "^0.25.12",
     "typescript": "^5.8.3",
     "vite": "^6.4.6",
     "vitest": "^5.1.2"

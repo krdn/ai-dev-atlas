@@ -48,7 +48,7 @@ export const CATALOG_FOUNDATION: TechnologyItem[] = [
     '단순 작업은 경량 모델로, 고난도·고위험 작업은 상위 모델로 자동 분배하는 전략입니다.',
     '전 요청을 최고가 모델로 보내 비용과 지연이 커질 때 균형을 잡기 위해 씁니다.',
     ['ai-fundamentals', 'optimization-finops', 'ai-product'], 'src-openrouter', 'guide'),
-  t('ai-evals', 'AI 평가 (AI Evals)', ['AI Evals', 'AI 평가', 'Evals', 'AI 심사', '평가 데이터'], 'principle', 'important',
+  t('ai-evals', 'AI 평가 (AI Evals)', ['AI Evals', 'AI 평가', 'Evals'], 'principle', 'important',
     '대표 질문과 정답 기준으로 프롬프트·모델 변경 전후 정확도를 자동 채점합니다.',
     '프롬프트를 고쳤을 때 다른 질문이 망가지는 회귀를 감이 아닌 수치로 잡을 때 씁니다.',
     ['ai-fundamentals', 'agents-orchestration', 'testing-qa', 'ai-product'], 'src-openai-evals', 'official'),

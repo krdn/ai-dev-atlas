@@ -77,7 +77,7 @@ export function SourcesView({ onJumpToStation, onSelectGoal }: SourcesViewProps)
           </span>
           <span className="badge badge-tool">미확인 {statusCounts.unverified}건</span>
           <span className="badge badge-principle">
-            고유 URL {SOURCE_REGISTRY.length}건 · 350개 기술 연결
+            고유 URL {SOURCE_REGISTRY.length}건 · {ATLAS_DATA.technologies.length}개 기술 연결
           </span>
         </div>
 
@@ -128,7 +128,7 @@ export function SourcesView({ onJumpToStation, onSelectGoal }: SourcesViewProps)
       <div className="panel">
         <div className="catalog-head" style={{ marginBottom: '0.75rem' }}>
           <div>
-            <h3 style={{ margin: 0, fontSize: '1rem' }}>
+            <h3 style={{ margin: 0, fontSize: '1rem' }} role="status" aria-live="polite">
               등록된 고유 출처 ({filteredSources.length} / 전체 {SOURCE_REGISTRY.length}건)
             </h3>
             <p className="helper-copy">
@@ -203,8 +203,11 @@ export function SourcesView({ onJumpToStation, onSelectGoal }: SourcesViewProps)
           </div>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
+        <div style={{ overflowX: 'auto', maxWidth: '100%' }}>
           <table className="text-equiv-table">
+            <caption className="sr-only">
+              등록된 고유 공식 출처 레지스트리 목록 (총 {filteredSources.length}건 표시)
+            </caption>
             <thead>
               <tr>
                 <th scope="col">분류 / 기관</th>

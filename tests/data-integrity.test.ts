@@ -33,7 +33,18 @@ describe('AI Dev Atlas 데이터 무결성 및 전 범위 검증', () => {
     expect(ATLAS_DATA.stages).toHaveLength(12);
     expect(ATLAS_DATA.corePriorities).toHaveLength(15);
     expect(ATLAS_DATA.growthStages).toHaveLength(7);
-    expect(ATLAS_DATA.technologies).toHaveLength(350);
+    expect(ATLAS_DATA.technologies).toHaveLength(352);
+
+    // 17개 역 자가 실습의 정답 위치가 한 자리(예: 모두 b)에 고정되지 않고 a/b/c에 고르게 분포하는지 확인
+    const correctPosCounts: Record<string, number> = { a: 0, b: 0, c: 0 };
+    for (const station of ATLAS_DATA.stations) {
+      const correctOpt = station.practice.options.find((o) => o.isCorrect);
+      expect(correctOpt).toBeDefined();
+      correctPosCounts[correctOpt!.id] = (correctPosCounts[correctOpt!.id] ?? 0) + 1;
+    }
+    expect(correctPosCounts.a).toBeGreaterThanOrEqual(4);
+    expect(correctPosCounts.b).toBeGreaterThanOrEqual(4);
+    expect(correctPosCounts.c).toBeGreaterThanOrEqual(4);
 
     for (const prio of ATLAS_DATA.corePriorities) {
       expect(STATION_BY_ID.has(prio.stationId), `priority ${prio.id} station`).toBe(true);
@@ -280,6 +291,14 @@ describe('AI Dev Atlas 데이터 무결성 및 전 범위 검증', () => {
     assertToolSource('n8n', 'https://docs.n8n.io/');
     assertToolSource('dify', 'https://docs.dify.ai/');
     assertToolSource('langgraph', 'https://langchain-ai.github.io/langgraph/');
+    assertToolSource('mariadb', 'https://mariadb.org/documentation/');
+    assertToolSource('valkey', 'https://valkey.io/topics/');
+
+    // 서로 다른 제품을 별칭으로 합치지 않았는지, AI 심사 별칭 중복이 정리되었는지 검증
+    expect(TECH_BY_ID.get('mysql')?.aliases).not.toContain('MariaDB');
+    expect(TECH_BY_ID.get('redis')?.aliases).not.toContain('Valkey');
+    expect(TECH_BY_ID.get('ai-evals')?.aliases).not.toContain('AI 심사');
+    expect(TECH_BY_ID.get('llm-judge-eval-dataset')?.aliases).toContain('AI 심사');
 
     // 분야 대표 자료의 무관한 역 일괄 대입이 제거되었는지 검증
     expect(STATION_BY_ID.get('discovery-planning')?.sourceIds).not.toContain('src-shneiderman-1996');

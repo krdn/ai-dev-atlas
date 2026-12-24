@@ -30,15 +30,15 @@ export const STATIONS_PART_2: Station[] = [
       options: [
         {
           id: 'a',
-          label: '테스트 폴더니까 괜찮다고 보고 그대로 푸시한다.',
-          isCorrect: false,
-          feedback: '공개 저장소는 몇 초 안에 자동 봇이 크롤링해 테스트 폴더의 키와 내부 정보도 즉시 악용합니다.',
-        },
-        {
-          id: 'b',
           label: '푸시 전 민감정보 스캔으로 제거하고 가상 예시 데이터로 치환한다(이미 노출됐다면 키 즉시 폐기·교체).',
           isCorrect: true,
           feedback: '정답입니다! 공개물과 테스트 산출물에는 가상 데이터만 쓰고, 노출된 비밀값은 즉시 회전해야 합니다.',
+        },
+        {
+          id: 'b',
+          label: '테스트 폴더니까 괜찮다고 보고 그대로 푸시한다.',
+          isCorrect: false,
+          feedback: '공개 저장소는 몇 초 안에 자동 봇이 크롤링해 테스트 폴더의 키와 내부 정보도 즉시 악용합니다.',
         },
         {
           id: 'c',
@@ -96,15 +96,15 @@ export const STATIONS_PART_2: Station[] = [
         },
         {
           id: 'b',
-          label: 'Job Summary와 실패 테스트를 로컬에서 재현해 원인을 수정하고, 새 커밋으로 CI 녹색 통과를 확인한다.',
-          isCorrect: true,
-          feedback: '정답입니다! 재현 → 수정 → 원격 CI 재통과가 신뢰 가능한 전달 파이프라인의 원칙입니다.',
-        },
-        {
-          id: 'c',
           label: '테스트 단계가 항상 `exit 0`을 반환하도록 워크플로를 바꾼다.',
           isCorrect: false,
           feedback: '빈 성공 CI는 안전장치를 무력화해 장애를 숨깁니다.',
+        },
+        {
+          id: 'c',
+          label: 'Job Summary와 실패 테스트를 로컬에서 재현해 원인을 수정하고, 새 커밋으로 CI 녹색 통과를 확인한다.',
+          isCorrect: true,
+          feedback: '정답입니다! 재현 → 수정 → 원격 CI 재통과가 신뢰 가능한 전달 파이프라인의 원칙입니다.',
         },
       ],
       successEvidence: 'PR 최신 HEAD SHA에서 CI 워크플로 전체 단계가 실제 실행되어 통과됨',
@@ -210,15 +210,15 @@ export const STATIONS_PART_2: Station[] = [
       options: [
         {
           id: 'a',
-          label: '서버 CPU 사용률 90% 이상 알림만 켜 둔다.',
-          isCorrect: false,
-          feedback: 'CPU는 정상인데 DB 연결 오류나 코드 버그로 신청이 실패하는 장애를 전혀 잡지 못합니다.',
-        },
-        {
-          id: 'b',
           label: '신청 API 성공률(SLI)·5xx 오류율·핵심 흐름 합성 모니터링 알림을 함께 본다.',
           isCorrect: true,
           feedback: '정답입니다! 인프라 자원보다 사용자 체감 성공률과 업무 흐름 지표가 실제 장애를 가장 빨리 드러냅니다.',
+        },
+        {
+          id: 'b',
+          label: '서버 CPU 사용률 90% 이상 알림만 켜 둔다.',
+          isCorrect: false,
+          feedback: 'CPU는 정상인데 DB 연결 오류나 코드 버그로 신청이 실패하는 장애를 전혀 잡지 못합니다.',
         },
         {
           id: 'c',
@@ -336,15 +336,15 @@ export const STATIONS_PART_2: Station[] = [
         },
         {
           id: 'b',
-          label: '요청별 입력/출력 토큰과 재시도 비율을 측정해, 과도한 문맥 축소·프롬프트 캐싱·작업별 라우팅 전후 성공률을 비교한다.',
-          isCorrect: true,
-          feedback: '정답입니다! 측정 → 문맥/캐시/라우팅 최적화 → 비용 대비 성공률 검증이 FinOps의 정석입니다.',
-        },
-        {
-          id: 'c',
           label: '모든 AI 기능을 영구 삭제한다.',
           isCorrect: false,
           feedback: '병목 원인을 보지 않고 제품 가치까지 포기하는 과잉 대응입니다.',
+        },
+        {
+          id: 'c',
+          label: '요청별 입력/출력 토큰과 재시도 비율을 측정해, 과도한 문맥 축소·프롬프트 캐싱·작업별 라우팅 전후 성공률을 비교한다.',
+          isCorrect: true,
+          feedback: '정답입니다! 측정 → 문맥/캐시/라우팅 최적화 → 비용 대비 성공률 검증이 FinOps의 정석입니다.',
         },
       ],
       successEvidence: '최적화 전후 지연(p95) 또는 토큰 비용과 과제 성공률이 동일 표본에서 비교 기록됨',
@@ -390,15 +390,15 @@ export const STATIONS_PART_2: Station[] = [
       options: [
         {
           id: 'a',
-          label: '매주 행사 일정이 바뀔 때마다 모델 전체를 파인튜닝한다.',
-          isCorrect: false,
-          feedback: '파인튜닝은 비용과 시간이 크고, 시시각각 바뀌는 최신 사실 반영에는 부적합합니다.',
-        },
-        {
-          id: 'b',
           label: '최신 행사 DB/문서를 하이브리드 검색(RAG)으로 조회하고, 출처·확인일과 함께 근거 연결해 답한다.',
           isCorrect: true,
           feedback: '정답입니다! 자주 바뀌는 지식은 RAG + 근거 연결이 빠르고 정확하며 환각 검증도 쉽습니다.',
+        },
+        {
+          id: 'b',
+          label: '매주 행사 일정이 바뀔 때마다 모델 전체를 파인튜닝한다.',
+          isCorrect: false,
+          feedback: '파인튜닝은 비용과 시간이 크고, 시시각각 바뀌는 최신 사실 반영에는 부적합합니다.',
         },
         {
           id: 'c',

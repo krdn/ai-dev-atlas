@@ -481,7 +481,10 @@ export function App() {
           AI Dev Atlas v{ATLAS_DATA.version} · {ATLAS_DATA.technologies.length}개 기술/도구 · 기준일{' '}
           {ATLAS_DATA.lastUpdatedAt} · 가상 예시(동네 행사 신청 앱)
         </span>
-        <span>회원가입·API 키 없이 정적 파일로 동작하며 공식 출처 기준으로 주간 초안 PR 갱신합니다.</span>
+        <span>
+          회원가입·API 키 없이 정적 파일로 동작하며, 주간 출처 점검 후보를 사람 검토 후 초안 PR로
+          갱신합니다.
+        </span>
       </footer>
     </div>
   );

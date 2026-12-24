@@ -47,12 +47,18 @@
     3. 리다이렉트·404·403 확인된 7건(`Cursor`, `Codex`, `Recharts`, `Trivy`, `Bash`, `MySQL`, `SPDX`)을 HTTP 200 공식 프로젝트/표준 근거로 대체하고 사유를 `docs/OPERATIONS.md`에 기록.
     4. UI에 출처 관계 배지(`공식 원문` 213건 · `관련 해설` 110건 · `분야 참고` 27건) 및 검증 상태(`HTTP 확인됨` / `접근 제한` / `미확인`) 표시, `출처·갱신` 화면에 검색·분야·분류·상태 필터 및 중복 제거 테이블 도입.
     5. `tests/data-integrity.test.ts`에 `SQLx`/`Cargo`/`cargo test`/`Figma`/`Playwright` 및 26개 주요 도구 공식 원문 회귀 테스트·중복 URL 차단·미확인 출처 확인일 과장 차단 테스트 추가.
+  - **독립 심사(`dev-reviewer` agy Sonnet 5.5, `1eb37930` 기준 Blocker 0 / Major 4 + 관련 Minor) 후속 보완**:
+    1. **Major 1 (`weeklyRefresh.ts`, `sources/helper.ts`)**: 사전 `restricted` 출처(`src-nesbit-adesope-2006`)를 `restricted_manual` 수동 확인 목록으로 분리해 정상 변경 후보 차단을 제거. 자동 HTTP 200·지문 일치만으로 `verified`/확인일 부여를 금지하고 `s()` 기본값도 `unverified`/`null`로 고정. 기존 제한+변경/무변경 공존·잘못된 리다이렉트·신규 403·확인일 보존 회귀 테스트 추가.
+    2. **Major 2 (`weekly-refresh-check.mjs`, `App.tsx`, `OPERATIONS.md`)**: 검증기·CLI 단일 판정 엔진 공유, 등록 공식 HTTPS 출처 전용 `--live` 실측 경로(수동 리다이렉트·DNS 사설 IP 차단·타임아웃/512KB 용량 제한·의미 텍스트 SHA-256 지문·초기 기준선 `data/source-fingerprints.json`·오류 시 exit 1) 구현 및 227건 실측 검증 완료. 미지원 `--write` 문구 제거, 외부 HTTP 조회는 CI 제외 유지.
+    3. **Major 3 (`DuplicateSignupMiniLab.tsx`)**: 초기 대기 상태(클릭 전 결과 미노출) → 실행 시 현재 설정으로 재전송 2회 vs 서로 다른 요청 동시 2건 4조합 결과 확정 → 설정 변경 시 이전 결과 초기화 및 재실행 안내 → `[초기화]` 버튼 제공, 회귀 테스트·운영 대사를 실시간 차단 계층과 명시 분리.
+    4. **Major 4 (`app.css`, `SourcesView.tsx`)**: `.stage-list`·`.catalog-grid`·`.priority-grid`·`.growth-grid`에 `minmax(min(..., 100%), 1fr)` 및 `min-width: 0`/`overflow-wrap: anywhere` 적용해 320px 넘침(기존 +12px/+20px → 0px) 제거. `.search-clear` 36×36px 터치 영역, 출처 표 `caption` 및 결과 수 `role="status"` 알림, `--ink-muted` 명도(`#475569`) 개선.
+    5. **관련 Minor**: `MariaDB`·`Valkey` 별도 도구/공식 출처 분리(352개 기술·227개 출처), `AI 심사` 별칭 중복 정리, 17개 역 실습 정답 위치 `a`(6)/`b`(6)/`c`(5) 분산(선택지·피드백 보존), `esbuild` 명시적 `devDependencies` 및 standalone 빌드·결정적 주간 CLI 검증을 표준 검증/CI에 포함.
 - 검사 명령·결과·대상 SHA:
   - `gon-workflow ready .` (`46906e2d`) 및 `gon-workflow implementation-ready .`: 통과
-  - `npm run verify:data && npm run typecheck && npm run test && npm run build`: 3개 파일 13건 통과(350개 기술 유지, 225개 고유 출처 무결성, SQLx/Cargo/cargo test/Figma 회귀 테스트, `file://` 공유 프라이버시 검증 포함), `dist/index.html` 상대 경로 `./assets/`
-  - `node scripts/weekly-refresh-check.mjs --fixture tests/fixtures/weekly-refresh-sample.json`: 4시나리오 Fail-Closed 통과(`preserveExistingData: true`)
-  - `file://` 오프라인 단일 HTML(`v4`) 및 동적 `127.0.0.1` 실브라우저 검증(PC 1440×900 & 모바일 390×844): 검색→공식 원문 링크 제목·주소·분야 이동(SQLx·Cargo·cargo test·Figma·Playwright), 225건 고유 출처·필터, PC/모바일 핵심 흐름, 콘솔 오류 0
-  - 민감정보·개인 경로 스캔: 공개 커밋 대상 및 오프라인 단일 HTML 0건(`STAGED_PRIVACY_CLEAN`)
+  - `npm run verify:data && npm run verify:weekly && npm run typecheck && npm run test && npm run build`: 3개 파일 15건 통과(352개 기술, 227개 고유 출처 무결성, 정답 위치 분산, `restricted_manual`·리다이렉트·신규 403·확인일 보존·CLI 통합 테스트 포함)
+  - 실제 공개 출처 실측: `node scripts/weekly-refresh-check.mjs --live --bootstrap --out-baseline data/source-fingerprints.json` 227건(226 지문 + 1 `restricted_manual`, 오류 0) 및 `--live --baseline data/source-fingerprints.json` 5건 대조(`unchanged 4`, `restrictedManual 1`, 오류 0) 확인
+  - `file://` 오프라인 단일 HTML(`v5`) 및 `http://127.0.0.1:40695/ai-dev-atlas/` 실브라우저 검증(320px · 390px · 1440px): 전 뷰 가로 넘침 0, MiniLab 대기→실행→4조합→설정변경→재실행→초기화 DOM 검증, 검색→공식 링크·분야 이동, 콘솔 오류 0
+  - 민감정보·개인 경로 스캔: 공개 커밋 대상 및 `ai-dev-atlas-preview-v5.html` 0건(`STAGED_PRIVACY_CLEAN`)
   - `.project-atlas` 조회: 신규 저장소로 미생성(`DIR_NOT_FOUND`) 확인
 - 미검증·남은 작업:
   - 실제 사람 사용자 대상 사용성 테스트 과제(H1~H4): `NOT_RUN`

@@ -30,15 +30,15 @@ export const STATIONS_PART_1: Station[] = [
       options: [
         {
           id: 'a',
-          label: '“중복 신청 안 되게 알아서 제일 좋은 코드 짜줘”라고 짧게 요청한다.',
-          isCorrect: false,
-          feedback: '완료 조건과 검증 기준이 빠져 있어 화면 버튼 비활성화만 넣고 서버·DB 중복 방어를 놓치기 쉽습니다.',
-        },
-        {
-          id: 'b',
           label: '입력 형식·중복 기준(행사ID+이메일)·기대 HTTP 응답·실패 테스트 조건을 명세로 주고 테스트 통과로 확인한다.',
           isCorrect: true,
           feedback: '정답입니다! 명세로 경계를 고정하고 실행 가능한 테스트로 환각·누락을 검증하는 것이 핵심입니다.',
+        },
+        {
+          id: 'b',
+          label: '“중복 신청 안 되게 알아서 제일 좋은 코드 짜줘”라고 짧게 요청한다.',
+          isCorrect: false,
+          feedback: '완료 조건과 검증 기준이 빠져 있어 화면 버튼 비활성화만 넣고 서버·DB 중복 방어를 놓치기 쉽습니다.',
         },
         {
           id: 'c',
@@ -163,15 +163,15 @@ export const STATIONS_PART_1: Station[] = [
         },
         {
           id: 'b',
-          label: '하나의 모듈형 모놀리스 안에서 행사·신청 모듈과 API/ERD 계약을 분리해 시작한다.',
-          isCorrect: true,
-          feedback: '정답입니다! 단순하게 배포하면서도 모듈 경계와 계약이 깨끗해 향후 확장이 쉽습니다.',
-        },
-        {
-          id: 'c',
           label: '설계 문서 없이 프론트엔드에서 DB를 직접 조회하게 만든다.',
           isCorrect: false,
           feedback: '권한·검증 경계가 무너져 보안 사고와 스키마 결합 문제가 바로 발생합니다.',
+        },
+        {
+          id: 'c',
+          label: '하나의 모듈형 모놀리스 안에서 행사·신청 모듈과 API/ERD 계약을 분리해 시작한다.',
+          isCorrect: true,
+          feedback: '정답입니다! 단순하게 배포하면서도 모듈 경계와 계약이 깨끗해 향후 확장이 쉽습니다.',
         },
       ],
       successEvidence: 'ERD·API 계약·핵심 상태 전이가 저장소 문서에 기록되고 위협 지점 2건 이상이 정리됨',
@@ -217,15 +217,15 @@ export const STATIONS_PART_1: Station[] = [
       options: [
         {
           id: 'a',
-          label: '`git push --force`로 과거 커밋을 덮어쓴다.',
-          isCorrect: false,
-          feedback: '강제 푸시는 원격 이력을 파괴해 원인 분석과 협업을 망가뜨립니다.',
-        },
-        {
-          id: 'b',
           label: '`git bisect`로 정상/실패 커밋 사이를 이진 탐색해 원인 커밋을 정확히 찾는다.',
           isCorrect: true,
           feedback: '정답입니다! 20개 커밋도 4~5번의 확인만으로 정확히 문제 커밋을 특정할 수 있습니다.',
+        },
+        {
+          id: 'b',
+          label: '`git push --force`로 과거 커밋을 덮어쓴다.',
+          isCorrect: false,
+          feedback: '강제 푸시는 원격 이력을 파괴해 원인 분석과 협업을 망가뜨립니다.',
         },
         {
           id: 'c',
@@ -283,15 +283,15 @@ export const STATIONS_PART_1: Station[] = [
         },
         {
           id: 'b',
-          label: '색 외에 선 모양·기호를 병행하고, 키보드로 탐색 가능한 구조화 텍스트 동등 목록을 함께 제공한다.',
-          isCorrect: true,
-          feedback: '정답입니다! WAI Complex Images와 WCAG 2.2의 핵심인 색 비의존 + 텍스트 동등성 + 키보드 접근성을 모두 만족합니다.',
-        },
-        {
-          id: 'c',
           label: '모바일에서는 그림을 숨기고 “PC로 접속하세요” 문구만 띄운다.',
           isCorrect: false,
           feedback: '모바일 사용자에게 핵심 기능을 차단하므로 반응형 동등 경험을 제공해야 합니다.',
+        },
+        {
+          id: 'c',
+          label: '색 외에 선 모양·기호를 병행하고, 키보드로 탐색 가능한 구조화 텍스트 동등 목록을 함께 제공한다.',
+          isCorrect: true,
+          feedback: '정답입니다! WAI Complex Images와 WCAG 2.2의 핵심인 색 비의존 + 텍스트 동등성 + 키보드 접근성을 모두 만족합니다.',
         },
       ],
       successEvidence: 'PC·모바일 실제 뷰포트에서 가로 넘침 0, 키보드 포커스 이동, 색 외 기호 구분 확인',
@@ -397,15 +397,15 @@ export const STATIONS_PART_1: Station[] = [
       options: [
         {
           id: 'a',
-          label: '앱에서 `SELECT count(*)`로 확인한 뒤 별도 요청으로 `INSERT`한다.',
-          isCorrect: false,
-          feedback: '조회와 삽입 사이에 다른 요청이 끼어드는 경쟁 상태(TOCTOU)로 정원이 초과됩니다.',
-        },
-        {
-          id: 'b',
           label: '트랜잭션 안에서 행 잠금 또는 조건부 원자적 갱신과 고유 제약으로 정원 검사와 저장을 묶는다.',
           isCorrect: true,
           feedback: '정답입니다! 원자적 트랜잭션과 DB 제약만이 동시 요청에서도 정원 불변식을 지킵니다.',
+        },
+        {
+          id: 'b',
+          label: '앱에서 `SELECT count(*)`로 확인한 뒤 별도 요청으로 `INSERT`한다.',
+          isCorrect: false,
+          feedback: '조회와 삽입 사이에 다른 요청이 끼어드는 경쟁 상태(TOCTOU)로 정원이 초과됩니다.',
         },
         {
           id: 'c',
@@ -523,15 +523,15 @@ export const STATIONS_PART_1: Station[] = [
         },
         {
           id: 'b',
-          label: '수정 전에는 실패하고 수정 후에는 통과하는 “동일 사용자 중복 신청 차단” 회귀 테스트를 추가한다.',
-          isCorrect: true,
-          feedback: '정답입니다! 실패→성공으로 증명된 회귀 테스트가 같은 장애의 재발을 영구히 막아줍니다.',
-        },
-        {
-          id: 'c',
           label: '실패하던 기존 테스트 1개를 `.skip`으로 꺼 두고 배포한다.',
           isCorrect: false,
           feedback: '실패 테스트를 숨기면 결함을 그대로 운영에 내보내는 결과를 낳습니다.',
+        },
+        {
+          id: 'c',
+          label: '수정 전에는 실패하고 수정 후에는 통과하는 “동일 사용자 중복 신청 차단” 회귀 테스트를 추가한다.',
+          isCorrect: true,
+          feedback: '정답입니다! 실패→성공으로 증명된 회귀 테스트가 같은 장애의 재발을 영구히 막아줍니다.',
         },
       ],
       successEvidence: '단위·데이터 무결성·회귀·실제 브라우저 검증 결과가 모두 통과 SHA와 함께 기록됨',

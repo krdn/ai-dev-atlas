@@ -18,13 +18,25 @@ jobs:
       - name: 의존성 설치
         run: npm ci
       - name: 데이터 무결성·주간 갱신 검증
-        run: npm run verify:data
+        run: npm run verify:data && npm run verify:weekly
       - name: TypeScript 타입 검사
         run: npm run typecheck
       - name: 단위 테스트
         run: npm run test
       - name: 정적 프로덕션 빌드
         run: npm run build
+      - name: 오프라인 단일 HTML 시안 빌드 검증
+        run: |
+          node scripts/build-standalone-preview.mjs --out /tmp/ci-ai-dev-atlas-standalone.html
+          node -e "
+            const fs = require('fs');
+            const html = fs.readFileSync('/tmp/ci-ai-dev-atlas-standalone.html', 'utf8');
+            if (!html.includes('<style>') || !html.includes('<script>') || html.length < 100000) {
+              console.error('standalone HTML build verification failed');
+              process.exit(1);
+            }
+            fs.unlinkSync('/tmp/ci-ai-dev-atlas-standalone.html');
+          "
       - name: 빌드 결과 상대 경로 검증
         run: |
           node -e "
