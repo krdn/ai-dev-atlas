@@ -1,0 +1,154 @@
+import { useState } from 'react';
+import {
+  ATLAS_DATA,
+  SOURCE_BY_ID,
+  SOURCE_RELATION_META,
+  STATION_BY_ID,
+  STATIONS,
+  TIER_META,
+  VERIFICATION_STATUS_META,
+} from '../data';
+import type { TechKind, TechnologyItem } from '../types/atlas';
+
+interface CatalogViewProps {
+  technologies: TechnologyItem[];
+  query: string;
+  onJumpToTech: (stationId: string, techId: string) => void;
+}
+
+export function CatalogView({ technologies, query, onJumpToTech }: CatalogViewProps) {
+  const [kindFilter, setKindFilter] = useState<TechKind | 'all'>('all');
+  const [stationFilter, setStationFilter] = useState<string>('all');
+
+  const filtered = technologies.filter((tech) => {
+    if (kindFilter !== 'all' && tech.kind !== kindFilter) return false;
+    if (stationFilter !== 'all' && !tech.stationIds.includes(stationFilter)) return false;
+    return true;
+  });
+
+  return (
+    <section className="full-view" aria-label="17개 분야 전체 기술·선택 도구 사전">
+      <div className="panel">
+        <div className="catalog-head">
+          <div>
+            <h2 className="map-heading">
+              기술 · 선택 도구 사전 ({filtered.length} / 전체 {ATLAS_DATA.technologies.length}개)
+            </h2>
+            <p className="body-lead">
+              서로 다른 기술은 각각 따로 정의하고, 같은 개념의 별칭·번역만 하나로 묶었습니다.{' '}
+              <strong>원리</strong>는 공통 필수 개념이며, <strong>선택 도구</strong>는 목적에 맞는
+              1~2개만 골라 씁니다.
+            </p>
+          </div>
+
+          <div className="catalog-controls">
+            <label className="sr-only" htmlFor="catalog-station-select">
+              분야 선택
+            </label>
+            <select
+              id="catalog-station-select"
+              className="catalog-select"
+              value={stationFilter}
+              onChange={(e) => setStationFilter(e.target.value)}
+            >
+              <option value="all">전체 17개 분야</option>
+              {STATIONS.map((st) => (
+                <option key={st.id} value={st.id}>
+                  {st.order}. {st.name} ({st.techIds.length})
+                </option>
+              ))}
+            </select>
+
+            <div className="tier-group" role="group" aria-label="원리 및 선택 도구 구분">
+              {(
+                [
+                  { value: 'all', label: '전체' },
+                  { value: 'principle', label: '원리' },
+                  { value: 'tool', label: '선택 도구' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className="tier-btn"
+                  aria-pressed={kindFilter === opt.value}
+                  onClick={() => setKindFilter(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="panel">
+          <p className="body-lead">
+            검색어 “{query}” 및 현재 필터 조건에 맞는 기술이 없습니다. 검색어를 비우거나 분야·중요도
+            필터를 ‘전체’로 바꿔 보세요.
+          </p>
+        </div>
+      ) : (
+        <div className="catalog-grid">
+          {filtered.map((tech) => {
+            const source = SOURCE_BY_ID.get(tech.sourceId);
+            return (
+              <article key={tech.id} className="tech-item">
+                <div className="tech-item-head">
+                  <span className="tech-name">{tech.name}</span>
+                  <span
+                    className={`badge ${
+                      tech.kind === 'principle' ? 'badge-principle' : 'badge-tool'
+                    }`}
+                  >
+                    {tech.kind === 'principle' ? '원리' : '선택 도구'}
+                  </span>
+                  <span className={`badge badge-tier-${tech.tier}`}>
+                    {TIER_META[tech.tier].label}
+                  </span>
+                </div>
+                <p className="tech-summary">{tech.summary}</p>
+                <p className="tech-when">
+                  <strong>언제 쓰나:</strong> {tech.whenToUse}
+                </p>
+                <div className="tech-aliases">별칭: {tech.aliases.join(' · ')}</div>
+                <div className="tech-meta-row">
+                  {source && (
+                    <a
+                      href={source.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="tech-src-link"
+                      title={`${SOURCE_RELATION_META[tech.sourceRelation].label} · ${source.title} (${source.url})`}
+                    >
+                      [{SOURCE_RELATION_META[tech.sourceRelation].label}] {source.title}
+                      {source.verificationStatus !== 'verified'
+                        ? ` (${VERIFICATION_STATUS_META[source.verificationStatus].shortLabel})`
+                        : ''}
+                      <span className="sr-only"> (새 탭에서 열림)</span>
+                    </a>
+                  )}
+                  {tech.stationIds.map((stationId) => {
+                    const station = STATION_BY_ID.get(stationId);
+                    if (!station) return null;
+                    return (
+                      <button
+                        key={stationId}
+                        type="button"
+                        className="station-jump-pill"
+                        onClick={() => onJumpToTech(stationId, tech.id)}
+                      >
+                        {station.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}

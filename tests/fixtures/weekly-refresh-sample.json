@@ -1,0 +1,86 @@
+{
+  "description": "주간 출처 갱신 4시나리오(변경·무변경·잘못된 출처·조회 실패) 검증용 격리 예시 픽스처. 실제 공개 데이터(src/data/)와 분리 유지.",
+  "checkedAt": "2026-12-28T00:00:00Z",
+  "currentSources": [
+    {
+      "id": "sample-changed",
+      "category": "standard",
+      "organization": "Example Standards Body",
+      "title": "Sample Web Standard (Changed)",
+      "url": "https://example.org/spec-v1",
+      "verificationStatus": "verified",
+      "lastVerifiedAt": "2026-12-21",
+      "verificationNote": "예시 픽스처 출처",
+      "impactedStationIds": ["frontend"]
+    },
+    {
+      "id": "sample-unchanged",
+      "category": "standard",
+      "organization": "Example Standards Body",
+      "title": "Sample DB Guide (Unchanged)",
+      "url": "https://example.org/db-guide",
+      "verificationStatus": "verified",
+      "lastVerifiedAt": "2026-12-21",
+      "verificationNote": "예시 픽스처 출처",
+      "impactedStationIds": ["data-storage"]
+    },
+    {
+      "id": "sample-invalid-url",
+      "category": "engineering",
+      "organization": "Example Docs",
+      "title": "Sample API Guide (Invalid Probe URL)",
+      "url": "https://example.org/api-guide",
+      "verificationStatus": "verified",
+      "lastVerifiedAt": "2026-12-21",
+      "verificationNote": "예시 픽스처 출처",
+      "impactedStationIds": ["backend"]
+    },
+    {
+      "id": "sample-fetch-fail",
+      "category": "platform",
+      "organization": "Example Platform",
+      "title": "Sample Ops Guide (503 Failure)",
+      "url": "https://example.org/ops-guide",
+      "verificationStatus": "verified",
+      "lastVerifiedAt": "2026-12-21",
+      "verificationNote": "예시 픽스처 출처",
+      "impactedStationIds": ["operations-observability"]
+    }
+  ],
+  "previousFingerprints": {
+    "sample-changed": "sha256:old-fingerprint-001",
+    "sample-unchanged": "sha256:same-fingerprint-002",
+    "sample-invalid-url": "sha256:api-fingerprint-003",
+    "sample-fetch-fail": "sha256:ops-fingerprint-004"
+  },
+  "probes": [
+    {
+      "sourceId": "sample-changed",
+      "url": "https://example.org/spec-v1",
+      "ok": true,
+      "httpStatus": 200,
+      "fingerprint": "sha256:new-fingerprint-001"
+    },
+    {
+      "sourceId": "sample-unchanged",
+      "url": "https://example.org/db-guide",
+      "ok": true,
+      "httpStatus": 200,
+      "fingerprint": "sha256:same-fingerprint-002"
+    },
+    {
+      "sourceId": "sample-invalid-url",
+      "url": "http://insecure.example.org/api-guide",
+      "ok": true,
+      "httpStatus": 200,
+      "fingerprint": "sha256:tampered"
+    },
+    {
+      "sourceId": "sample-fetch-fail",
+      "url": "https://example.org/ops-guide",
+      "ok": false,
+      "httpStatus": 503,
+      "error": "Service Unavailable"
+    }
+  ]
+}
