@@ -20,16 +20,17 @@ node scripts/weekly-refresh-check.mjs \
   --out-report /tmp/ai-dev-atlas-weekly-report.json
 ```
 
-3. 실행 동작과 보안 제한 (`src/utils/weeklyRefresh.ts`와 단일 판정 로직 공유):
-   - 등록된 `SOURCE_REGISTRY`의 공식 HTTPS URL만 조회한다(임의 URL 입력 불가).
-   - 리다이렉트를 수동 추적(`redirect: 'manual'`, 최대 5홉)하며 **모든 경유지와 최종 URL(`finalUrl`)**에 HTTPS·사설/루프백/메타데이터 IP·DNS 사설 IP 차단 검사를 적용한다.
-   - 요청당 타임아웃(기본 10초)과 응답 본문 용량 상한(기본 512KB)을 적용한다.
-   - 오류(`invalid_source` 또는 `fetch_failed`)가 1건이라도 발생하면 **비정상 종료(exit 1)**하고 기존 공개본과 기준선을 100% 보존한다.
+3. 실행 동작과 보안 하드닝 (`src/utils/weeklyRefresh.ts` 및 `scripts/weekly-refresh-net.mjs` 공유):
+   - **등록 출처 전용 HTTPS**: 등록된 `SOURCE_REGISTRY`의 공식 HTTPS URL만 조회한다(임의 URL 입력 불가, 비HTTPS·IP 리터럴·localhost·점 비정상 호스트·URL 자격증명 거부).
+   - **DNS 재해석 TOCTOU 제거 및 수치 CIDR 차단**: 호스트당 `dns.lookup(..., { all: true })`를 1회만 수행해 모든 반환 IP를 수치 CIDR(`isPrivateOrSpecialIp`: IPv4 32-bit 사설/루프백/링크로컬·클라우드 메타데이터 `169.254.0.0/16`/CGNAT `100.64.0.0/10`/문서·벤치마크/멀티캐스트/예약, IPv6 128-bit `BigInt` 루프백/IPv4-mapped `::ffff:0:0/96` 내장 IPv4 중첩 검사/NAT64/Teredo/6to4/Discard/문서/ULA/링크·사이트로컬/멀티캐스트)로 전수 검증한다. 사설/특수 IP가 1개라도 섞여 있으면 소켓 연결 전에 즉시 차단하고, 통과 시 `https.request`의 고정 `lookup` + `servername` TLS SNI + 인증서 호스트 검증(`rejectUnauthorized: true`) + 소켓 `remoteAddress` 재검증으로 검증된 공인 IP에만 연결한다.
+   - **리다이렉트 허용 도메인 경계 고정 (`isAllowedRedirectUrl`)**: 최대 5홉(`--max-redirects`, `0..10`)까지 수동 추적하며 모든 경유지와 최종 URL(`finalUrl`)이 등록 출처의 허용 도메인 경계 안에 있어야 한다. 기본값은 동일 호스트, `www.<host>` ↔ `<host>`, 또는(공용 멀티테넌트/호스팅 도메인 `github.com`·`github.io`·`vercel.app`·`pages.dev`·`js.org`·`doi.org` 등이 아닌 경우에 한해) 동일 조직 registrable domain 하위 도메인만 허용한다. 정당한 공식 타 도메인 리다이렉트가 필요한 출처는 전역 완화 없이 해당 `SourceRecord`의 `allowedRedirectHosts`에만 명시한다.
+   - **타임아웃·용량 상한·절단 투명성·오류 격리**: 요청·본문 스트리밍 전체에 타임아웃(`--timeout-ms`, 기본 `10000`, 허용 범위 `1..300000`), 동시성 제한(`--concurrency`, 기본 `8`, 허용 범위 `1..32`), 응답 원문 상한(`--max-bytes`, 기본 `512KB`, 허용 범위 `1..10485760`), 의미 텍스트 상한(`65,536자`)을 적용한다. 비숫자·`NaN`·범위 밖 CLI 인자는 즉시 거부한다. 상한에서 절단된 출처는 `bodyTruncated`/`textTruncated`(`truncatedSources`)로 리포트에 투명 표기하며, 본문 수신 중 타임아웃이나 스트림 오류는 단일 출처 `fetch_failed`로 격리해 전체 리포트를 남긴 뒤 `exit 1`로 종료한다.
+   - **기준선 파일 원자적 보호 (`--out-baseline`)**: `invalid_source` 또는 `fetch_failed`가 1건이라도 있으면 기준선 파일을 절대 생성·수정하지 않는다. 기존 기준선 파일 덮어쓰기는 `--bootstrap`을 명시한 경우에만 허용하며, 동일 디렉터리 임시 파일 기록·`fsync` 후 `rename`으로 원자적 저장한다.
 4. 판정 상태별 처리:
    - **`restricted_manual` (사전 접근 제한 출처)**: 현재 1건(`src-nesbit-adesope-2006`, SAGE DOI HTTP 403)은 `manualReviewSources` 목록에 명시적으로 유지하며, 나머지 정상 출처의 변경 후보 생성을 막지 않는다. 자동 조회에서 200이 나오더라도 사람 확인 전까지 `restricted`와 `lastVerifiedAt: null`을 유지한다.
    - **`unchanged` (지문 동일)**: 내용 변경이 없으며, 자동 지문 일치만으로 `lastVerifiedAt`을 변경하지 않는다. 전체가 `unchanged`(+ `restricted_manual`)이면 `canCreateDraftPr: false`로 불필요한 PR을 만들지 않는다.
-   - **`changed` (의미 텍스트 지문 변경)**: `changedCandidates`에 변경 출처 ID·영향 역(`impactedStationIds`)·영향 경로(`impactedGoalIds`)를 출력한다. 사람이 실제 원문 변경 사항을 확인하고 필요한 콘텐츠·`lastVerifiedAt`·`CHANGE_LOG`·`data/source-fingerprints.json`을 수정해 **Draft PR**로 제안한다.
-   - **`invalid_source` / `fetch_failed` (신규 403·5xx·누락·중복·잘못된 리다이렉트·기준선 누락)**: 즉시 Fail-Closed(`preserveExistingData: true`, `canCreateDraftPr: false`, exit 1) 처리해 기존 공개 원본을 보존한다.
+   - **`changed` (의미 텍스트 지문 변경)**: `changedCandidates`에 변경 출처 ID·영향 역(`impactedStationIds`)·영향 경로(`impactedGoalIds`)·절단 여부(`bodyTruncated`/`textTruncated`)를 출력한다. 사람이 실제 원문 변경 사항을 확인하고 필요한 콘텐츠·`lastVerifiedAt`·`CHANGE_LOG`·`data/source-fingerprints.json`을 수정해 **Draft PR**로 제안한다.
+   - **`invalid_source` / `fetch_failed` (신규 403·5xx·누락·중복·허용 도메인 밖 리다이렉트·DNS 사설 IP 차단·기준선 누락)**: 즉시 Fail-Closed(`preserveExistingData: true`, `canCreateDraftPr: false`, `exit 1`) 처리해 기존 공개 원본과 기준선을 보존한다.
 
 ### 최초 기준선 생성 명령 (`--bootstrap`, 새 출처 추가 후 기준선 갱신 시)
 
@@ -41,11 +42,11 @@ node scripts/weekly-refresh-check.mjs \
   --out-report /tmp/ai-dev-atlas-bootstrap-report.json
 ```
 
-> 오류가 1건이라도 있으면 `--out-baseline` 파일을 생성하거나 덮어쓰지 않는다. 특정 출처만 수동 재점검할 때는 `--source-id <id>` 옵션을 반복 지정할 수 있다.
+> 오류가 1건이라도 있으면 `--out-baseline` 파일을 생성하거나 덮어쓰지 않으며, `--bootstrap` 없이 이미 존재하는 기준선 경로를 `--out-baseline`에 지정하면 실행을 거부한다. 특정 출처만 수동 재점검할 때는 `--source-id <id>` 옵션을 반복 지정할 수 있다.
 
-## 3. 출처 전수 점검 현황 (2026-12-24 실측 기준)
+## 3. 출처 전수 점검 현황 및 잔여 한계 (2026-12-24 기준)
 
-- **총 고유 출처 URL**: **227건** (중복 URL 0건, 미사용 고아 출처 0건, 352개 기술·도구 및 17개 분야 전체 연결)
+- **총 고유 출처 URL**: **227건** (중복 URL 0건, 미사용 고아 출처 0건, 352개 기술·도구 및 17개 분야 전체 연결, `tests/data-integrity.test.ts`에서 개수·분포·기준선 지문 226건 일치 회귀 검증)
   - `verified` (HTTP 200 실측 확인): **226건** (`lastVerifiedAt: "2026-12-24"`)
   - `restricted` (HTTP 403 자동화 접근 제한, 수동 확인 유지): **1건** (`src-nesbit-adesope-2006` SAGE DOI, `lastVerifiedAt: null`)
   - `unverified` (미확인): **0건**
@@ -54,7 +55,7 @@ node scripts/weekly-refresh-check.mjs \
   - `guide` (관련 해설): **110건** (개념을 직접 다루는 원저·표준 기구·엔지니어링 해설)
   - `domain_reference` (분야 참고): **27건** (단일 도구 명세가 없는 범용 실무 방법론)
 - **실측 조사 중 대체 공식 근거로 교체한 7건과 사유**:
-  1. `src-cursor`: `docs.cursor.com`이 무관한 도메인(`docs.grok.com`)으로 리다이렉트 → 공식 홈 `https://cursor.com/` (HTTP 200)
+  1. `src-cursor`: `docs.cursor.com`이 무관한 외부 도메인(`docs.grok.com`)으로 리다이렉트 → 공식 홈 `https://cursor.com/` (HTTP 200)
   2. `src-openai-codex`: `developers.openai.com/codex`가 일반 문서 허브로 리다이렉트 → 공식 저장소 `https://github.com/openai/codex` (HTTP 200)
   3. `src-recharts`: `recharts.org/en-US/guide` 404 및 루트 이전 안내 → 공식 저장소 `https://github.com/recharts/recharts` (HTTP 200)
   4. `src-trivy`: `trivy.dev/latest/` 404 → 공식 가이드 `https://trivy.dev/docs/latest/guide/` (HTTP 200)
@@ -62,11 +63,15 @@ node scripts/weekly-refresh-check.mjs \
   6. `src-mysql`: `dev.mysql.com/doc/refman/8.4/en/` 자동 조회 403 차단 → MySQL 공식 저장소 `https://github.com/mysql/mysql-server` (HTTP 200)
   7. `src-spdx-licenses`: `opensource.org/licenses` 자동 조회 403 차단 → ISO/IEC 표준 SPDX 공식 라이선스 목록 `https://spdx.org/licenses/` (HTTP 200)
 - **별도 제품 분리 추가 (2건)**: `MariaDB`(`https://mariadb.org/documentation/`, HTTP 200)와 `Valkey`(`https://valkey.io/topics/`, HTTP 200)를 `MySQL`·`Redis` 별칭에서 분리해 전용 공식 출처로 연결했다.
+- **알려진 한계**:
+  - `src-nesbit-adesope-2006`(SAGE DOI) 1건은 출판사 봇 차단(HTTP 403)으로 자동 지문 비교 대상에서 제외되며 `restricted_manual` 수동 확인 항목으로 유지된다.
+  - 512KB / 65,536자 상한을 넘는 초대형 단일 페이지 명세는 앞부분 상한 구간까지만 지문을 계산하므로(`truncatedSources`에 표시), 문서 말미만 소폭 수정된 경우에는 지문이 변하지 않을 수 있다.
+  - 환승 노선도 및 역방향 복구 시나리오의 학습자 사용성 가설(H1~H4)은 실제 사람 사용자 시험 전(`NOT_RUN`) 상태다.
 
-## 4. 격리된 결정적 검증 (CI 포함) vs 실제 외부 HTTP 점검 (CI 제외)
+## 4. 격리된 결정적 검증 (CI 포함, 외부 네트워크 0건) vs 실제 외부 HTTP 점검 (CI 제외)
 
-- 외부 HTTP 조회(`--live`)는 네트워크·외부 서버 상태에 따라 비결정적이므로 **GitHub Actions CI 필수 조건에 넣지 않는다**.
-- 대신 CI와 로컬 표준 검증에서는 외부 네트워크 없이 격리된 픽스처와 단위 테스트로 `changed`·`unchanged`·`restricted_manual`·`invalid_source`·`fetch_failed`·부트스트랩·리다이렉트 차단·확인일 보존을 결정적으로 검증한다.
+- **오프라인 결정적 검증 (CI 필수 게이트)**: 공격·SSRF·DNS rebinding·무관 도메인 리다이렉트·본문 타임아웃·기준선 보호 재현은 외부 사이트로 요청을 보내지 않고 100% 로컬 격리 픽스처와 mock DNS/transport 단위 테스트(`tests/weekly-refresh.test.ts`, `tests/data-integrity.test.ts`)로만 검증한다.
+- **실제 외부 HTTP 점검 (`--live`, CI 제외)**: 외부 네트워크 상태와 원격 서버 응답 변동에 의존하므로 GitHub Actions CI에는 포함하지 않고, 주간 자동화 및 출처 회귀 점검 시에만 읽기 전용으로 실행한다.
 
 ```bash
 npm run verify:data

@@ -168,6 +168,11 @@ export interface SourceRecord {
   organization: string;
   title: string;
   url: string;
+  /**
+   * 정당한 공식 타 도메인 리다이렉트가 확인된 출처에 한해 예외 허용할 대상 호스트명 목록(소문자 정확 일치).
+   * 미지정 시 동일 호스트/www 또는(공용 멀티테넌트 제외) 동일 조직 registrable domain 내에서만 리다이렉트를 허용한다.
+   */
+  allowedRedirectHosts?: string[];
   verificationStatus: SourceVerificationStatus;
   /** 실제 확인된 경우에만 YYYY-MM-DD, 미확인·접근 제한 시 null */
   lastVerifiedAt: string | null;

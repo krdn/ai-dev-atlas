@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ATLAS_DATA,
@@ -304,6 +306,66 @@ describe('AI Dev Atlas 데이터 무결성 및 전 범위 검증', () => {
     expect(STATION_BY_ID.get('discovery-planning')?.sourceIds).not.toContain('src-shneiderman-1996');
     expect(STATION_BY_ID.get('dev-environment')?.sourceIds).not.toContain('src-github-actions');
     expect(STATION_BY_ID.get('project-management')?.sourceIds).not.toContain('src-github-actions');
+  });
+
+  it('출처 총 개수(227건)·상태 분포(226 verified / 1 restricted / 0 unverified)와 기준선 파일이 정확히 일치한다', () => {
+    expect(ATLAS_DATA.sources).toHaveLength(227);
+
+    const verifiedSources = ATLAS_DATA.sources.filter((s) => s.verificationStatus === 'verified');
+    const restrictedSources = ATLAS_DATA.sources.filter(
+      (s) => s.verificationStatus === 'restricted',
+    );
+    const unverifiedSources = ATLAS_DATA.sources.filter(
+      (s) => s.verificationStatus === 'unverified',
+    );
+
+    expect(verifiedSources).toHaveLength(226);
+    expect(restrictedSources.map((s) => s.id)).toEqual(['src-nesbit-adesope-2006']);
+    expect(unverifiedSources).toHaveLength(0);
+
+    for (const src of ATLAS_DATA.sources) {
+      if (src.allowedRedirectHosts !== undefined) {
+        expect(src.allowedRedirectHosts.length, `${src.id} 빈 allowedRedirectHosts 금지`).toBeGreaterThan(
+          0,
+        );
+        for (const host of src.allowedRedirectHosts) {
+          expect(host, `${src.id} 소문자 정규화 호스트 필요`).toBe(host.trim().toLowerCase());
+          expect(
+            isValidOfficialHttpsUrl(`https://${host}/`),
+            `${src.id} 유효하지 않은 허용 리다이렉트 호스트: ${host}`,
+          ).toBe(true);
+        }
+      }
+    }
+
+    const baselinePath = path.resolve(__dirname, '../data/source-fingerprints.json');
+    const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8')) as {
+      sourceCount: number;
+      fingerprintedCount: number;
+      restrictedManualIds: string[];
+      fingerprints: Record<string, string>;
+    };
+
+    expect(baseline.sourceCount).toBe(ATLAS_DATA.sources.length);
+    expect(baseline.restrictedManualIds).toEqual(restrictedSources.map((s) => s.id));
+    expect(baseline.fingerprintedCount).toBe(verifiedSources.length);
+
+    const fingerprintEntries = Object.entries(baseline.fingerprints);
+    expect(fingerprintEntries).toHaveLength(verifiedSources.length);
+
+    const verifiedIdSet = new Set(verifiedSources.map((s) => s.id));
+    const restrictedIdSet = new Set(restrictedSources.map((s) => s.id));
+
+    for (const [sourceId, fp] of fingerprintEntries) {
+      expect(SOURCE_BY_ID.has(sourceId), `기준선에 미등록 출처 존재: ${sourceId}`).toBe(true);
+      expect(restrictedIdSet.has(sourceId), `restricted 출처 지문 혼입 금지: ${sourceId}`).toBe(
+        false,
+      );
+      expect(verifiedIdSet.has(sourceId), `verified 출처만 기준선 지문 보유: ${sourceId}`).toBe(
+        true,
+      );
+      expect(fp, `${sourceId} SHA-256 지문 형식`).toMatch(/^sha256:[0-9a-f]{64}$/);
+    }
   });
 
   it('공개 데이터 원본에 사적 경로·내부 IP·비밀 토큰·시험 픽스처 값이 섞이지 않았다', () => {
