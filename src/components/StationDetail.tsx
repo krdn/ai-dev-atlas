@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  getCaseStudyAreasByStation,
   getStationTechnologies,
   LINE_BY_ID,
   SOURCE_BY_ID,
@@ -21,6 +22,7 @@ interface StationDetailProps {
   onToggleComplete: (stationId: string) => void;
   onAnswerPractice: (stationId: string, optionId: string, isCorrect: boolean) => void;
   onSelectStation: (stationId: string, techId?: string | null) => void;
+  onOpenCaseArea: (caseId: string, areaId: string) => void;
 }
 
 /** 문자열 안의 `inline code`를 깔끔한 <code> 요소로 렌더링 */
@@ -47,8 +49,10 @@ export function StationDetail({
   onToggleComplete,
   onAnswerPractice,
   onSelectStation,
+  onOpenCaseArea,
 }: StationDetailProps) {
   const [showAllTechs, setShowAllTechs] = useState(false);
+  const relatedCaseAreas = getCaseStudyAreasByStation(station.id);
 
   const line = LINE_BY_ID.get(station.lineId);
   const stepIndex = activeGoal.steps.findIndex((s) => s.stationId === station.id);
@@ -171,6 +175,25 @@ export function StationDetail({
 
       {/* 한 문장 쉬운 설명 (본문 ~16px) */}
       <p className="detail-summary">{station.plainSummary}</p>
+
+      {/* 실전 사례 양방향 역링크 */}
+      {relatedCaseAreas.length > 0 && (
+        <div className="detail-case-links" aria-label="관련 실전 사례 영역">
+          <span className="detail-case-label">실전 사례에서 보기 · gon-stock03</span>
+          <div className="link-pills">
+            {relatedCaseAreas.map(({ caseStudy, area }) => (
+              <button
+                key={`${caseStudy.id}-${area.id}`}
+                type="button"
+                className="case-backlink-pill"
+                onClick={() => onOpenCaseArea(caseStudy.id, area.id)}
+              >
+                {area.order}. {area.title} →
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* 중복 신청 사고 미니 실험 (역추적 시나리오에서 직접 결과 차이 체험) */}
       {showDuplicateMiniLab && (

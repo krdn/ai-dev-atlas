@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ATLAS_DATA,
+  getCaseStudyAreasByTech,
   SOURCE_BY_ID,
   SOURCE_RELATION_META,
   STATION_BY_ID,
@@ -13,12 +14,33 @@ import type { TechKind, TechnologyItem } from '../types/atlas';
 interface CatalogViewProps {
   technologies: TechnologyItem[];
   query: string;
+  highlightedTechId?: string | null;
   onJumpToTech: (stationId: string, techId: string) => void;
+  onOpenCaseArea: (caseId: string, areaId: string) => void;
 }
 
-export function CatalogView({ technologies, query, onJumpToTech }: CatalogViewProps) {
+export function CatalogView({
+  technologies,
+  query,
+  highlightedTechId = null,
+  onJumpToTech,
+  onOpenCaseArea,
+}: CatalogViewProps) {
   const [kindFilter, setKindFilter] = useState<TechKind | 'all'>('all');
   const [stationFilter, setStationFilter] = useState<string>('all');
+
+  useEffect(() => {
+    if (!highlightedTechId) return;
+    setKindFilter('all');
+    setStationFilter('all');
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById(`catalog-tech-${highlightedTechId}`);
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [highlightedTechId]);
 
   const filtered = technologies.filter((tech) => {
     if (kindFilter !== 'all' && tech.kind !== kindFilter) return false;
@@ -93,8 +115,14 @@ export function CatalogView({ technologies, query, onJumpToTech }: CatalogViewPr
         <div className="catalog-grid">
           {filtered.map((tech) => {
             const source = SOURCE_BY_ID.get(tech.sourceId);
+            const caseLinks = getCaseStudyAreasByTech(tech.id);
+            const primaryCase = caseLinks[0];
             return (
-              <article key={tech.id} className="tech-item">
+              <article
+                key={tech.id}
+                id={`catalog-tech-${tech.id}`}
+                className={`tech-item${highlightedTechId === tech.id ? ' highlighted' : ''}`}
+              >
                 <div className="tech-item-head">
                   <span className="tech-name">{tech.name}</span>
                   <span
@@ -128,6 +156,16 @@ export function CatalogView({ technologies, query, onJumpToTech }: CatalogViewPr
                         : ''}
                       <span className="sr-only"> (새 탭에서 열림)</span>
                     </a>
+                  )}
+                  {primaryCase && (
+                    <button
+                      type="button"
+                      className="case-backlink-pill"
+                      title={`실전 사례 영역으로 이동: ${primaryCase.area.order}. ${primaryCase.area.title}`}
+                      onClick={() => onOpenCaseArea(primaryCase.caseStudy.id, primaryCase.area.id)}
+                    >
+                      실전 사례: {primaryCase.caseStudy.id}
+                    </button>
                   )}
                   {tech.stationIds.map((stationId) => {
                     const station = STATION_BY_ID.get(stationId);

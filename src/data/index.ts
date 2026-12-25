@@ -1,5 +1,7 @@
 import type {
   AtlasDataset,
+  CaseStudy,
+  CaseStudyArea,
   ImportanceTier,
   SourceRecord,
   SourceRelation,
@@ -7,6 +9,7 @@ import type {
   Station,
   TechnologyItem,
 } from '../types/atlas';
+import { CASE_STUDIES, GON_STOCK03_CASE_STUDY } from './case-studies/gon-stock03';
 import { GOAL_PATHS } from './goals';
 import { TRANSIT_LINES } from './lines';
 import { CHANGE_LOG, RAW_SOURCE_REGISTRY } from './sources';
@@ -19,6 +22,8 @@ import { CATALOG_QUALITY_OPS } from './tech/catalog-quality-ops';
 import { CATALOG_SCALE } from './tech/catalog-scale';
 
 export {
+  CASE_STUDIES,
+  GON_STOCK03_CASE_STUDY,
   GOAL_PATHS,
   TRANSIT_LINES,
   CHANGE_LOG,
@@ -85,7 +90,12 @@ export const ATLAS_DATA: AtlasDataset = {
   growthStages: GROWTH_STAGES,
   sources: SOURCE_REGISTRY,
   changeLog: CHANGE_LOG,
+  caseStudies: CASE_STUDIES,
 };
+
+export const CASE_STUDY_BY_ID: ReadonlyMap<string, CaseStudy> = new Map(
+  CASE_STUDIES.map((cs) => [cs.id, cs]),
+);
 
 export const STATION_BY_ID: ReadonlyMap<string, Station> = new Map(
   STATIONS.map((station) => [station.id, station]),
@@ -216,4 +226,41 @@ export function getGoalsImpactedBySource(sourceId: string): string[] {
   return GOAL_PATHS.filter((goal) =>
     goal.steps.some((step) => impactedSet.has(step.stationId)),
   ).map((goal) => goal.id);
+}
+
+/** 특정 실전 사례 안의 영역을 ID로 조회 */
+export function getCaseStudyArea(caseId: string, areaId: string): CaseStudyArea | undefined {
+  const cs = CASE_STUDY_BY_ID.get(caseId);
+  if (!cs) return undefined;
+  return cs.areas.find((area) => area.id === areaId);
+}
+
+/** 특정 역(Station)과 연결된 실전 사례 영역 목록 조회 */
+export function getCaseStudyAreasByStation(
+  stationId: string,
+): Array<{ caseStudy: CaseStudy; area: CaseStudyArea }> {
+  const results: Array<{ caseStudy: CaseStudy; area: CaseStudyArea }> = [];
+  for (const caseStudy of CASE_STUDIES) {
+    for (const area of caseStudy.areas) {
+      if (area.relatedStationIds.includes(stationId)) {
+        results.push({ caseStudy, area });
+      }
+    }
+  }
+  return results;
+}
+
+/** 특정 기술(TechnologyItem)과 연결된 실전 사례 영역 목록 조회 */
+export function getCaseStudyAreasByTech(
+  techId: string,
+): Array<{ caseStudy: CaseStudy; area: CaseStudyArea }> {
+  const results: Array<{ caseStudy: CaseStudy; area: CaseStudyArea }> = [];
+  for (const caseStudy of CASE_STUDIES) {
+    for (const area of caseStudy.areas) {
+      if (area.relatedTechIds.includes(techId)) {
+        results.push({ caseStudy, area });
+      }
+    }
+  }
+  return results;
 }

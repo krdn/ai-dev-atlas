@@ -1,7 +1,14 @@
-import { GOAL_BY_ID, STATION_BY_ID, TECH_BY_ID } from '../data';
+import {
+  CASE_STUDIES,
+  CASE_STUDY_BY_ID,
+  getCaseStudyArea,
+  GOAL_BY_ID,
+  STATION_BY_ID,
+  TECH_BY_ID,
+} from '../data';
 import type { ImportanceTier } from '../types/atlas';
 
-export type AtlasViewMode = 'map' | 'stages' | 'catalog' | 'sources';
+export type AtlasViewMode = 'map' | 'stages' | 'catalog' | 'case-study' | 'sources';
 
 export interface AtlasUrlState {
   goalId: string;
@@ -10,6 +17,8 @@ export interface AtlasUrlState {
   query: string;
   view: AtlasViewMode;
   techId: string | null;
+  caseId?: string;
+  caseAreaId?: string;
 }
 
 export const DEFAULT_URL_STATE: AtlasUrlState = {
@@ -22,7 +31,7 @@ export const DEFAULT_URL_STATE: AtlasUrlState = {
 };
 
 const VALID_TIERS = new Set<string>(['all', 'essential', 'important', 'advanced']);
-const VALID_VIEWS = new Set<string>(['map', 'stages', 'catalog', 'sources']);
+const VALID_VIEWS = new Set<string>(['map', 'stages', 'catalog', 'case-study', 'sources']);
 
 /** 쿼리 문자열(`?...`) 또는 해시 상태(`#?...` / `#goal=...`)에서 안전한 선택 상태를 복원한다. */
 export function parseUrlState(rawInput: string): AtlasUrlState {
@@ -55,7 +64,20 @@ export function parseUrlState(rawInput: string): AtlasUrlState {
     .slice(0, 120)
     .join('');
 
-  return { goalId, stationId, tier, query, view, techId };
+  const rawCase = params.get('case') ?? '';
+  const validCaseId = rawCase && CASE_STUDY_BY_ID.has(rawCase) ? rawCase : undefined;
+
+  const rawArea = params.get('area') ?? '';
+  const areaLookupCaseId = validCaseId ?? CASE_STUDIES[0]?.id;
+  const validAreaId =
+    rawArea && areaLookupCaseId && getCaseStudyArea(areaLookupCaseId, rawArea)
+      ? rawArea
+      : undefined;
+
+  const state: AtlasUrlState = { goalId, stationId, tier, query, view, techId };
+  if (validCaseId) state.caseId = validCaseId;
+  if (validAreaId) state.caseAreaId = validAreaId;
+  return state;
 }
 
 /** 현재 선택 상태를 하위 경로 배포에도 안전한 상대 쿼리 문자열로 직렬화한다. */
@@ -67,6 +89,13 @@ export function serializeUrlState(state: AtlasUrlState): string {
   if (state.query.trim()) params.set('q', state.query.trim());
   if (state.view !== 'map') params.set('view', state.view);
   if (state.techId) params.set('tech', state.techId);
+  if (state.caseId && CASE_STUDY_BY_ID.has(state.caseId)) {
+    params.set('case', state.caseId);
+  }
+  const areaCaseId = state.caseId ?? CASE_STUDIES[0]?.id;
+  if (state.caseAreaId && areaCaseId && getCaseStudyArea(areaCaseId, state.caseAreaId)) {
+    params.set('area', state.caseAreaId);
+  }
   return `?${params.toString()}`;
 }
 

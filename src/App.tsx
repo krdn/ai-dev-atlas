@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CaseStudiesView } from './components/CaseStudiesView';
 import { CatalogView } from './components/CatalogView';
 import { SourcesView } from './components/SourcesView';
 import { StagesView } from './components/StagesView';
@@ -6,11 +7,14 @@ import { StationDetail } from './components/StationDetail';
 import { TransitMap } from './components/TransitMap';
 import {
   ATLAS_DATA,
+  CASE_STUDIES,
+  CASE_STUDY_BY_ID,
   GOAL_BY_ID,
   GOAL_PATHS,
   searchAtlas,
   STATION_BY_ID,
   STATIONS,
+  TECH_BY_ID,
   TIER_META,
 } from './data';
 import type { ImportanceTier } from './types/atlas';
@@ -122,6 +126,8 @@ export function App() {
 
   const activeGoal = GOAL_BY_ID.get(urlState.goalId) ?? GOAL_PATHS[0]!;
   const selectedStation = STATION_BY_ID.get(urlState.stationId) ?? STATIONS[0]!;
+  const activeCaseStudy =
+    (urlState.caseId ? CASE_STUDY_BY_ID.get(urlState.caseId) : undefined) ?? CASE_STUDIES[0]!;
 
   const completedStationSet = useMemo(
     () => new Set(progress.completedStations),
@@ -150,12 +156,47 @@ export function App() {
       stationId: firstStepStation,
       view: 'map',
       techId: null,
+      caseId: undefined,
+      caseAreaId: undefined,
     });
   };
 
   const handleSelectStation = (stationId: string, techId: string | null = null) => {
     if (!STATION_BY_ID.has(stationId)) return;
-    updateUrlState({ stationId, techId, view: 'map' });
+    updateUrlState({
+      stationId,
+      techId,
+      view: 'map',
+      caseId: undefined,
+      caseAreaId: undefined,
+    });
+  };
+
+  const handleSelectTech = (techId: string) => {
+    if (!TECH_BY_ID.has(techId)) return;
+    updateUrlState({
+      view: 'catalog',
+      techId,
+      query: '',
+      tier: 'all',
+      caseId: undefined,
+      caseAreaId: undefined,
+    });
+  };
+
+  const handleOpenCaseStudy = (caseId: string, areaId?: string) => {
+    const targetCase = CASE_STUDY_BY_ID.get(caseId) ?? CASE_STUDIES[0];
+    if (!targetCase) return;
+    const validArea = areaId && targetCase.areas.some((a) => a.id === areaId) ? areaId : undefined;
+    updateUrlState({
+      view: 'case-study',
+      techId: null,
+      caseId: targetCase.id,
+      caseAreaId: validArea,
+    });
+    if (!validArea && typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
   };
 
   const handleStartTodayTask = () => {
@@ -254,6 +295,7 @@ export function App() {
                 { id: 'map', label: '노선도' },
                 { id: 'stages', label: '12단계·우선순위' },
                 { id: 'catalog', label: `기술 사전 (${ATLAS_DATA.technologies.length})` },
+                { id: 'case-study', label: '실전 사례' },
                 { id: 'sources', label: `출처·갱신 (${ATLAS_DATA.sources.length})` },
               ] as Array<{ id: AtlasViewMode; label: string }>
             ).map((tab) => (
@@ -262,7 +304,11 @@ export function App() {
                 type="button"
                 className={`tab-btn${urlState.view === tab.id ? ' active' : ''}`}
                 aria-current={urlState.view === tab.id ? 'page' : undefined}
-                onClick={() => updateUrlState({ view: tab.id })}
+                onClick={() =>
+                  tab.id === 'case-study'
+                    ? handleOpenCaseStudy(urlState.caseId ?? CASE_STUDIES[0]!.id)
+                    : updateUrlState({ view: tab.id, caseId: undefined, caseAreaId: undefined })
+                }
               >
                 {tab.label}
               </button>
@@ -332,49 +378,51 @@ export function App() {
         {storageNotice && <div className="storage-warn">{storageNotice}</div>}
       </div>
 
-      {/* 슬림한 목표 선택 + 중요도 필터 스트립 */}
-      <section className="goal-strip" aria-label="목표 및 중요도 선택">
-        <div className="goal-pills" role="group" aria-label="무엇을 하려나요?">
-          {GOAL_PATHS.map((goal) => {
-            const isActive = goal.id === activeGoal.id;
-            return (
-              <button
-                key={goal.id}
-                type="button"
-                className={`goal-pill ${goal.direction}${isActive ? ' active' : ''}`}
-                aria-pressed={isActive}
-                onClick={() => handleSelectGoal(goal.id)}
-              >
-                <span className="goal-dir-dot" aria-hidden="true">
-                  {goal.direction === 'forward' ? '→' : '↺'}
-                </span>
-                <span>{goal.title}</span>
-              </button>
-            );
-          })}
-        </div>
+      {/* 슬림한 목표 선택 + 중요도 필터 스트립 (실전 사례 전용 뷰에서는 상단 스냅샷을 첫 화면에 바로 노출) */}
+      {urlState.view !== 'case-study' && (
+        <section className="goal-strip" aria-label="목표 및 중요도 선택">
+          <div className="goal-pills" role="group" aria-label="무엇을 하려나요?">
+            {GOAL_PATHS.map((goal) => {
+              const isActive = goal.id === activeGoal.id;
+              return (
+                <button
+                  key={goal.id}
+                  type="button"
+                  className={`goal-pill ${goal.direction}${isActive ? ' active' : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => handleSelectGoal(goal.id)}
+                >
+                  <span className="goal-dir-dot" aria-hidden="true">
+                    {goal.direction === 'forward' ? '→' : '↺'}
+                  </span>
+                  <span>{goal.title}</span>
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="tier-group" role="group" aria-label="중요도 필터">
-          {(
-            [
-              { value: 'all', label: '전체' },
-              { value: 'essential', label: TIER_META.essential.label },
-              { value: 'important', label: TIER_META.important.label },
-              { value: 'advanced', label: TIER_META.advanced.label },
-            ] as Array<{ value: ImportanceTier | 'all'; label: string }>
-          ).map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              className="tier-btn"
-              aria-pressed={urlState.tier === item.value}
-              onClick={() => updateUrlState({ tier: item.value })}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </section>
+          <div className="tier-group" role="group" aria-label="중요도 필터">
+            {(
+              [
+                { value: 'all', label: '전체' },
+                { value: 'essential', label: TIER_META.essential.label },
+                { value: 'important', label: TIER_META.important.label },
+                { value: 'advanced', label: TIER_META.advanced.label },
+              ] as Array<{ value: ImportanceTier | 'all'; label: string }>
+            ).map((item) => (
+              <button
+                key={item.value}
+                type="button"
+                className="tier-btn"
+                aria-pressed={urlState.tier === item.value}
+                onClick={() => updateUrlState({ tier: item.value })}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 검색어 입력 시 매칭 기술 즉시 이동 칩 */}
       {hasActiveSearch && (
@@ -428,29 +476,45 @@ export function App() {
       {/* 메인 콘텐츠 */}
       <main id="main-content" tabIndex={-1}>
         {urlState.view === 'map' && (
-          <div className="main-workspace">
-            <TransitMap
-              activeGoal={activeGoal}
-              selectedStationId={selectedStation.id}
-              matchedStationIds={matchedStationIds}
-              completedStations={completedStationSet}
-              tierFilter={urlState.tier}
-              hasActiveSearch={hasActiveSearch}
-              onSelectStation={(id) => handleSelectStation(id, null)}
-            />
-            <StationDetail
-              key={selectedStation.id}
-              station={selectedStation}
-              activeGoal={activeGoal}
-              tierFilter={urlState.tier}
-              highlightedTechId={urlState.techId}
-              isCompleted={completedStationSet.has(selectedStation.id)}
-              selectedPracticeOptionId={progress.practiceAnswers[selectedStation.id]}
-              onToggleComplete={handleToggleComplete}
-              onAnswerPractice={handleAnswerPractice}
-              onSelectStation={handleSelectStation}
-            />
-          </div>
+          <>
+            <aside className="case-entry-banner" aria-label="실전 프로젝트 적용 사례 안내">
+              <p className="case-entry-text">
+                <span className="badge badge-principle">실전 적용 사례</span>
+                <span>gon-stock03은 9개 영역에서 어떤 기술을 왜 골랐을까?</span>
+              </p>
+              <button
+                type="button"
+                className="btn btn-sm btn-primary"
+                onClick={() => handleOpenCaseStudy(CASE_STUDIES[0]!.id)}
+              >
+                실전 사례·적용 키트 보기
+              </button>
+            </aside>
+            <div className="main-workspace">
+              <TransitMap
+                activeGoal={activeGoal}
+                selectedStationId={selectedStation.id}
+                matchedStationIds={matchedStationIds}
+                completedStations={completedStationSet}
+                tierFilter={urlState.tier}
+                hasActiveSearch={hasActiveSearch}
+                onSelectStation={(id) => handleSelectStation(id, null)}
+              />
+              <StationDetail
+                key={selectedStation.id}
+                station={selectedStation}
+                activeGoal={activeGoal}
+                tierFilter={urlState.tier}
+                highlightedTechId={urlState.techId}
+                isCompleted={completedStationSet.has(selectedStation.id)}
+                selectedPracticeOptionId={progress.practiceAnswers[selectedStation.id]}
+                onToggleComplete={handleToggleComplete}
+                onAnswerPractice={handleAnswerPractice}
+                onSelectStation={handleSelectStation}
+                onOpenCaseArea={handleOpenCaseStudy}
+              />
+            </div>
+          </>
         )}
 
         {urlState.view === 'stages' && (
@@ -464,7 +528,25 @@ export function App() {
           <CatalogView
             technologies={matchedTechs}
             query={urlState.query}
+            highlightedTechId={urlState.techId}
             onJumpToTech={(stationId, techId) => handleSelectStation(stationId, techId)}
+            onOpenCaseArea={handleOpenCaseStudy}
+          />
+        )}
+
+        {urlState.view === 'case-study' && (
+          <CaseStudiesView
+            caseStudy={activeCaseStudy}
+            activeAreaId={urlState.caseAreaId}
+            onSelectArea={(areaId) =>
+              updateUrlState({
+                view: 'case-study',
+                caseId: activeCaseStudy.id,
+                caseAreaId: areaId,
+              })
+            }
+            onSelectStation={(stationId) => handleSelectStation(stationId, null)}
+            onSelectTech={handleSelectTech}
           />
         )}
 
