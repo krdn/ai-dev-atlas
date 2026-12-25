@@ -190,6 +190,116 @@ export interface ChangeLogEntry {
   impactedGoalIds: string[];
 }
 
+/** 실전 사례 정량 스냅샷 지표 */
+export interface CaseStudyMetric {
+  label: string;
+  value: string;
+  detail: string;
+}
+
+/** 실전 사례 4평면 물리 분리 구조 항목 */
+export interface CaseStudyPlane {
+  code: string;
+  name: string;
+  purpose: string;
+  status: string;
+  boundary: string;
+}
+
+/** 실전 사례 현재 서비스·운영 구조 요약 */
+export interface CaseStudyLiveStatus {
+  summary: string;
+  deploymentModel: string;
+  securityControls: string[];
+  honestValidation: string;
+  disclaimer: string;
+}
+
+/** 실전 사례 영역별 기술 선택·대안·트레이드오프 */
+export interface CaseStudyChoice {
+  chosen: string;
+  alternatives: string[];
+  rationale: string;
+  tradeoff: string;
+}
+
+/** 실전 사례 영역별 장애·전환 교훈 */
+export interface CaseStudyLesson {
+  incident: string;
+  fix: string;
+}
+
+/** 실전 사례 9개 영역 분석 단위 */
+export interface CaseStudyArea {
+  id: string;
+  order: number;
+  stageLabel: string;
+  title: string;
+  /** 입문자용 쉬운 일상어 3줄 요약 */
+  easySummary: string[];
+  /** 왜 이 기술을 골랐는지 1줄 결론 */
+  whyShort: string;
+  /** 핵심 기술명·역할 태그 */
+  stackBadges: Array<{ name: string; role: string }>;
+  /** 실무자 심화: 선택 이유·대안 비교·실제 트레이드오프 */
+  choices: CaseStudyChoice[];
+  /** 실무자 심화: 실제 겪은 장애·전환 교훈 */
+  lessons: CaseStudyLesson[];
+  /** AI Dev Atlas 역(Station) 연결 ID */
+  relatedStationIds: string[];
+  /** AI Dev Atlas 기술 사전(TechnologyItem) 연결 ID */
+  relatedTechIds: string[];
+}
+
+/** 도구 중립적 적용 키트 체크리스트 항목 */
+export interface AdoptionChecklistItem {
+  id: string;
+  phase: string;
+  title: string;
+  detail: string;
+  why: string;
+}
+
+/** 도구 중립적 복붙 스타터 템플릿 */
+export interface AdoptionTemplate {
+  id: string;
+  title: string;
+  filename: string;
+  summary: string;
+  content: string;
+}
+
+/** 상황별 기술·워크플로우 대안 선택표 행 */
+export interface DecisionMatrixRow {
+  scenario: string;
+  caseChoice: string;
+  recommendedAlternative: string;
+  whenToSwitch: string;
+}
+
+/** 도구 중립적 내 프로젝트 적용 키트 */
+export interface CaseStudyAdoptionKit {
+  intro: string;
+  checklist: AdoptionChecklistItem[];
+  templates: AdoptionTemplate[];
+  decisionMatrix: DecisionMatrixRow[];
+}
+
+/** 실전 프로젝트 아키텍처·의사결정 사례 */
+export interface CaseStudy {
+  id: string;
+  title: string;
+  subtitle: string;
+  repoUrl: string;
+  snapshotDate: string;
+  snapshotDisclaimer: string;
+  metrics: CaseStudyMetric[];
+  architecturePlanes: CaseStudyPlane[];
+  liveStatus: CaseStudyLiveStatus;
+  areas: CaseStudyArea[];
+  adoptionKit: CaseStudyAdoptionKit;
+}
+
 export interface AtlasDataset {
   version: string;
   lastUpdatedAt: string;
@@ -202,4 +312,5 @@ export interface AtlasDataset {
   growthStages: GrowthStage[];
   sources: SourceRecord[];
   changeLog: ChangeLogEntry[];
+  caseStudies: CaseStudy[];
 }

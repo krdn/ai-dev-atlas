@@ -1,7 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createEmptyProgress, loadProgress, saveProgress } from '../src/utils/storage';
+import {
+  CASE_CHECKLIST_STORAGE_KEY,
+  createEmptyProgress,
+  loadCaseChecklist,
+  loadProgress,
+  resetCaseChecklist,
+  saveCaseChecklist,
+  saveProgress,
+} from '../src/utils/storage';
 import {
   buildSafeShareLink,
   parseUrlState,
@@ -149,6 +157,103 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     expect(invalid.tier).toBe('all');
     expect(invalid.view).toBe('map');
     expect(invalid.techId).toBeNull();
+  });
+
+  it('실전 사례 URL 쿼리·화이트리스트 검증·file:// 해시 공유 및 체크리스트 저장·복구·초기화가 안전하게 동작한다', () => {
+    const caseState = {
+      goalId: 'goal-first-web-service',
+      stationId: 'ai-fundamentals',
+      tier: 'all' as const,
+      query: '',
+      view: 'case-study' as const,
+      techId: null,
+      caseId: 'gon-stock03',
+      caseAreaId: 'storage-ledger',
+    };
+
+    const qs = serializeUrlState(caseState);
+    expect(qs).toContain('view=case-study');
+    expect(qs).toContain('case=gon-stock03');
+    expect(qs).toContain('area=storage-ledger');
+    expect(parseUrlState(qs)).toEqual(caseState);
+
+    // 대표 도메인 및 file:// 해시 공유 링크 양쪽 검증
+    const domainShare = buildSafeShareLink(caseState, {
+      protocol: 'https:',
+      origin: 'https://aidevatlas.krdn.net',
+      pathname: '/',
+    });
+    expect(domainShare.isLocalFile).toBe(false);
+    expect(domainShare.shareText).toBe(`https://aidevatlas.krdn.net/${qs}`);
+
+    const fileShare = buildSafeShareLink(caseState, {
+      protocol: 'file:',
+      origin: 'null',
+      pathname: '/home/example-user/preview.html',
+    });
+    expect(fileShare.isLocalFile).toBe(true);
+    expect(fileShare.shareText).toBe(qs);
+    expect(fileShare.shareText).not.toContain('/home/');
+    expect(
+      readStateFromLocation({
+        protocol: 'file:',
+        search: '',
+        hash: `#${qs.slice(1)}`,
+      }),
+    ).toEqual(caseState);
+
+    // 잘못된 case/area 파라미터는 화이트리스트로 무시됨
+    const invalidCase = parseUrlState('?view=case-study&case=evil-case&area=invalid-area');
+    expect(invalidCase.view).toBe('case-study');
+    expect(invalidCase.caseId).toBeUndefined();
+    expect(invalidCase.caseAreaId).toBeUndefined();
+
+    // 체크리스트 localStorage 저장·중복/미등록 ID 정제·손상 복구·상위 버전 보호·초기화·예외 처리
+    const store = new Map<string, string>();
+    const memoryStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    expect(
+      saveCaseChecklist(
+        'gon-stock03',
+        ['kit-start-goal', 'kit-start-goal', 'kit-ops-runbook', 'unknown-item'],
+        memoryStorage,
+      ),
+    ).toBe(true);
+    expect(loadCaseChecklist('gon-stock03', memoryStorage)).toEqual({
+      checkedIds: ['kit-start-goal', 'kit-ops-runbook'],
+      storageAvailable: true,
+      incompatibleVersion: false,
+    });
+
+    expect(resetCaseChecklist('gon-stock03', memoryStorage)).toBe(true);
+    expect(loadCaseChecklist('gon-stock03', memoryStorage).checkedIds).toEqual([]);
+
+    memoryStorage.setItem(CASE_CHECKLIST_STORAGE_KEY, '{corrupt-json');
+    expect(loadCaseChecklist('gon-stock03', memoryStorage)).toEqual({
+      checkedIds: [],
+      storageAvailable: false,
+      incompatibleVersion: false,
+    });
+
+    memoryStorage.setItem(CASE_CHECKLIST_STORAGE_KEY, JSON.stringify({ version: 2 }));
+    expect(loadCaseChecklist('gon-stock03', memoryStorage).incompatibleVersion).toBe(true);
+    expect(saveCaseChecklist('gon-stock03', ['kit-start-goal'], memoryStorage)).toBe(false);
+
+    const throwingStorage = {
+      getItem: () => {
+        throw new Error('SecurityError');
+      },
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    expect(loadCaseChecklist('gon-stock03', throwingStorage).storageAvailable).toBe(false);
+    expect(saveCaseChecklist('gon-stock03', ['kit-start-goal'], throwingStorage)).toBe(false);
   });
 
   it('공개 배포용 index.html 메타·인라인 파비콘·public/CNAME·deploy-pages.yml 보안 제약이 정합성을 유지한다', () => {

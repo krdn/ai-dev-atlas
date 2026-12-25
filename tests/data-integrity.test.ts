@@ -3,6 +3,9 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ATLAS_DATA,
+  CASE_STUDY_BY_ID,
+  getCaseStudyAreasByStation,
+  getCaseStudyAreasByTech,
   GOAL_BY_ID,
   LINE_BY_ID,
   PRIORITY_BY_ID,
@@ -368,12 +371,82 @@ describe('AI Dev Atlas 데이터 무결성 및 전 범위 검증', () => {
     }
   });
 
-  it('공개 데이터 원본에 사적 경로·내부 IP·비밀 토큰·시험 픽스처 값이 섞이지 않았다', () => {
+  it('실전 사례(gon-stock03) 9개 영역·양방향 연결 ID·도구 중립적 적용 키트 무결성을 충족한다', () => {
+    expect(ATLAS_DATA.caseStudies.length).toBeGreaterThanOrEqual(1);
+    const gonStock = CASE_STUDY_BY_ID.get('gon-stock03');
+    expect(gonStock, 'gon-stock03 실전 사례 누락').toBeDefined();
+    expect(gonStock!.snapshotDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(gonStock!.repoUrl).toBe('https://github.com/krdn/gon-stock03');
+    expect(gonStock!.metrics.length).toBeGreaterThanOrEqual(6);
+    expect(gonStock!.architecturePlanes).toHaveLength(4);
+
+    const expectedAreaIds = [
+      'planning-docs',
+      'frontend-ui',
+      'backend-runtime',
+      'storage-ledger',
+      'external-api-security',
+      'ai-quant-eval',
+      'testing-ci',
+      'deploy-ops',
+      'ai-workflow',
+    ];
+    expect(gonStock!.areas.map((a) => a.id)).toEqual(expectedAreaIds);
+
+    for (const area of gonStock!.areas) {
+      expect(area.easySummary, `${area.id} easySummary는 3줄`).toHaveLength(3);
+      for (const line of area.easySummary) {
+        expect(line.trim().length, `${area.id} 빈 요약 금지`).toBeGreaterThan(10);
+      }
+      expect(area.whyShort.trim().length, `${area.id} whyShort`).toBeGreaterThan(10);
+      expect(area.stackBadges.length, `${area.id} stackBadges`).toBeGreaterThanOrEqual(3);
+      expect(area.choices.length, `${area.id} choices`).toBeGreaterThanOrEqual(1);
+      expect(area.lessons.length, `${area.id} lessons`).toBeGreaterThanOrEqual(1);
+      expect(area.relatedStationIds.length, `${area.id} relatedStationIds`).toBeGreaterThanOrEqual(1);
+      expect(area.relatedTechIds.length, `${area.id} relatedTechIds`).toBeGreaterThanOrEqual(3);
+
+      for (const sid of area.relatedStationIds) {
+        expect(STATION_BY_ID.has(sid), `${area.id} 미등록 stationId: ${sid}`).toBe(true);
+      }
+      for (const tid of area.relatedTechIds) {
+        expect(TECH_BY_ID.has(tid), `${area.id} 미등록 techId: ${tid}`).toBe(true);
+      }
+    }
+
+    // 양방향 역링크 조회 헬퍼 검증
+    expect(getCaseStudyAreasByStation('data-storage').some((x) => x.area.id === 'storage-ledger')).toBe(
+      true,
+    );
+    expect(getCaseStudyAreasByTech('sqlite').some((x) => x.area.id === 'storage-ledger')).toBe(true);
+
+    // 적용 키트 무결성 (7단계 14개 체크리스트 + 스타터 템플릿 3종 + 상황별 대안 선택표)
+    const { checklist, templates, decisionMatrix } = gonStock!.adoptionKit;
+    expect(checklist).toHaveLength(14);
+    expect(new Set(checklist.map((c) => c.id)).size).toBe(14);
+    expect(new Set(checklist.map((c) => c.phase)).size).toBe(7);
+    expect(templates).toHaveLength(3);
+    expect(new Set(templates.map((t) => t.id)).size).toBe(3);
+    for (const tpl of templates) {
+      expect(tpl.content.trim().length, `템플릿 ${tpl.id} 내용`).toBeGreaterThan(100);
+    }
+    expect(decisionMatrix.length).toBeGreaterThanOrEqual(5);
+  });
+
+  it('공개 데이터 원본과 실전 사례에 사적 경로·내부 IP·비밀 토큰·내부 자동화 도구명이 섞이지 않았다', () => {
     const serialized = JSON.stringify(ATLAS_DATA);
     expect(serialized).not.toMatch(
-      /\/(?:home|Users)\/[a-zA-Z0-9._-]+\/|\b192\.168\.\d+\.\d+\b|\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:proj-|live-)?[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b/,
+      /\/(?:home|Users)\/[a-zA-Z0-9._-]+\/|\b192\.168\.\d+\.\d+\b|\b10\.0\.\d+\.\d+\b|\b172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+\b|\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-(?:proj-|live-)?[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{20,})\b/,
+    );
+    expect(serialized).not.toMatch(
+      /\b(?:dev-orchestrator|dev-reviewer|decision-arbiter|gon-orca-bots|Hermes)\b/i,
     );
     expect(serialized).not.toContain('sample-changed');
     expect(serialized).not.toContain('example.org');
+
+    // 실전 사례 및 도구 중립적 적용 키트는 개인/특정 에이전트 플랫폼명(Orca, agy 등)과 사설 경로/IP도 0건이어야 함
+    const serializedCaseStudies = JSON.stringify(ATLAS_DATA.caseStudies);
+    expect(serializedCaseStudies).not.toMatch(
+      /\/(?:home|Users)\/|\b192\.168\.|\b10\.0\.|\b172\.(?:1[6-9]|2\d|3[01])\.|\b(?:ghp_|github_pat_|sk-|AIza)|\b(?:dev-orchestrator|dev-reviewer|decision-arbiter|gon-orca-bots|Hermes|Orca|agy)\b/i,
+    );
   });
 });
