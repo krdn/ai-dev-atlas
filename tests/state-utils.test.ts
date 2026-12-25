@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createEmptyProgress, loadProgress, saveProgress } from '../src/utils/storage';
 import {
@@ -97,7 +99,7 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     expect(fileShare.shareText).not.toContain('file://');
     expect(fileShare.shareText).not.toContain('/home/');
 
-    // https 환경에서는 전체 URL 반환
+    // https 서브패스 환경(krdn.github.io/ai-dev-atlas/)에서는 하위 경로를 유지한 전체 URL 반환 및 복원
     const webShare = buildSafeShareLink(state, {
       protocol: 'https:',
       origin: 'https://krdn.github.io',
@@ -105,6 +107,41 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     });
     expect(webShare.isLocalFile).toBe(false);
     expect(webShare.shareText).toBe(`https://krdn.github.io/ai-dev-atlas/${qs}`);
+    const parsedSubpathUrl = new URL(webShare.shareText);
+    expect(parsedSubpathUrl.pathname).toBe('/ai-dev-atlas/');
+    expect(
+      readStateFromLocation({
+        protocol: parsedSubpathUrl.protocol,
+        search: parsedSubpathUrl.search,
+        hash: parsedSubpathUrl.hash,
+      }),
+    ).toEqual(state);
+
+    // https 대표 커스텀 도메인(aidevatlas.krdn.net/) 루트 경로에서도 공유 URL 생성·복원 정상 동작
+    const customDomainShare = buildSafeShareLink(state, {
+      protocol: 'https:',
+      origin: 'https://aidevatlas.krdn.net',
+      pathname: '/',
+    });
+    expect(customDomainShare.isLocalFile).toBe(false);
+    expect(customDomainShare.shareText).toBe(`https://aidevatlas.krdn.net/${qs}`);
+    const parsedCustomUrl = new URL(customDomainShare.shareText);
+    expect(parsedCustomUrl.pathname).toBe('/');
+    expect(
+      readStateFromLocation({
+        protocol: parsedCustomUrl.protocol,
+        search: parsedCustomUrl.search,
+        hash: parsedCustomUrl.hash,
+      }),
+    ).toEqual(state);
+
+    // pathname이 빈 문자열로 전달되는 비표준 Location 모의 입력에서도 루트 슬래시(/) 보정
+    const emptyPathnameShare = buildSafeShareLink(state, {
+      protocol: 'https:',
+      origin: 'https://aidevatlas.krdn.net',
+      pathname: '',
+    });
+    expect(emptyPathnameShare.shareText).toBe(`https://aidevatlas.krdn.net/${qs}`);
 
     const invalid = parseUrlState('?goal=unknown&station=nope&tier=hack&view=invalid&tech=bad');
     expect(invalid.goalId).toBe('goal-first-web-service');
@@ -112,5 +149,37 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     expect(invalid.tier).toBe('all');
     expect(invalid.view).toBe('map');
     expect(invalid.techId).toBeNull();
+  });
+
+  it('공개 배포용 index.html 메타·인라인 파비콘·public/CNAME·deploy-pages.yml 보안 제약이 정합성을 유지한다', () => {
+    const repoRoot = path.resolve(__dirname, '..');
+    const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+    expect(indexHtml).toContain('<html lang="ko">');
+    expect(indexHtml).toContain('<link rel="canonical" href="https://aidevatlas.krdn.net/" />');
+    expect(indexHtml).toContain('property="og:title"');
+    expect(indexHtml).toContain('property="og:description"');
+    expect(indexHtml).toContain('property="og:type" content="website"');
+    expect(indexHtml).toContain('property="og:locale" content="ko_KR"');
+    expect(indexHtml).toContain('property="og:url" content="https://aidevatlas.krdn.net/"');
+    expect(indexHtml).toContain('rel="icon"');
+    expect(indexHtml).toContain('href="data:image/svg+xml,');
+
+    const cnameContent = fs.readFileSync(path.join(repoRoot, 'public/CNAME'), 'utf8');
+    expect(cnameContent).toBe('aidevatlas.krdn.net\n');
+
+    const deployWorkflow = fs.readFileSync(
+      path.join(repoRoot, '.github/workflows/deploy-pages.yml'),
+      'utf8',
+    );
+    expect(deployWorkflow).toContain('branches: [main]');
+    expect(deployWorkflow).toContain('workflow_dispatch:');
+    expect(deployWorkflow).not.toContain('pull_request');
+    expect(deployWorkflow).not.toContain('self-hosted');
+    expect(deployWorkflow).not.toContain('--live');
+    expect(deployWorkflow).not.toContain('secrets.');
+    expect(deployWorkflow).toContain('cancel-in-progress: false');
+    expect(deployWorkflow).toContain('actions/configure-pages@v5');
+    expect(deployWorkflow).toContain('actions/upload-pages-artifact@v3');
+    expect(deployWorkflow).toContain('actions/deploy-pages@v4');
   });
 });
