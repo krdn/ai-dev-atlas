@@ -1,11 +1,22 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { ONTOLOGY_LAYERS } from '../../data/ontology/buildOntologyGraph';
-import type { OntologyNode, Vec3 } from '../../types/ontology';
+import {
+  LIFECYCLE_AXIS_TICKS,
+  ONTOLOGY_LAYERS,
+} from '../../data/ontology/buildOntologyGraph';
+import type { OntologyCameraMode, OntologyNode, Vec3 } from '../../types/ontology';
+import {
+  computeExplodedY,
+  computeLinkVisibilityTier,
+  getLinkRelationBadgeLabel,
+} from '../../utils/ontologyGraph';
 import {
   computeArcControlPoint,
+  cullOverlappingBadges,
   cullOverlappingLabels,
   type OntologyCanvasProps,
+  type ProjectedCalloutPin,
   type ProjectedLabel,
+  type ProjectedRelationBadge,
   resolveCameraPreset,
   resolveLinkColor,
   resolveNodeColor,
@@ -30,6 +41,10 @@ interface OrbitState {
   goalTarget: Vec3;
 }
 
+const DECK_HALF_W = 14.5;
+const DECK_HALF_D = 8.2;
+const DECK_FLOOR_OFFSET = -0.78;
+
 /** ctx.roundRect 미지원 구형 브라우저에서도 안전하게 둥근 사각형 경로를 그린다. */
 function traceRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -52,12 +67,13 @@ function traceRoundedRect(
   ctx.closePath();
 }
 
-/** 3D 월드 좌표를 카메라 구면 오빗 좌표계로 원근 투영한다. */
+/** 3D 월드 좌표를 원근(Perspective) 또는 직교(Orthographic CAD) 투영한다. */
 function project3D(
   p: Vec3,
   orbit: OrbitState,
   width: number,
   height: number,
+  cameraMode: OntologyCameraMode,
 ): ProjectedPoint {
   const cosY = Math.cos(orbit.yaw);
   const sinY = Math.sin(orbit.yaw);
@@ -68,20 +84,29 @@ function project3D(
   const ry = p.y - orbit.target.y;
   const rz = p.z - orbit.target.z;
 
-  // Yaw 회전 (Y축 기준)
   const x1 = rx * cosY - rz * sinY;
   const z1 = rx * sinY + rz * cosY;
-  // Pitch 회전 (X축 기준)
   const y2 = ry * cosP - z1 * sinP;
   const z2 = ry * sinP + z1 * cosP;
 
-  const camDist = orbit.distance;
-  const depth = camDist - z2;
+  const depth = orbit.distance - z2;
+  const fov = Math.min(width, height) * 0.94;
+
+  if (cameraMode === 'orthographic') {
+    const orthoScale = fov / Math.max(8, orbit.distance);
+    return {
+      x: width * 0.5 + x1 * orthoScale,
+      y: height * 0.5 - y2 * orthoScale,
+      depth,
+      scale: orthoScale,
+      visible: true,
+    };
+  }
+
   if (depth < 1.2) {
     return { x: -9999, y: -9999, depth, scale: 0, visible: false };
   }
 
-  const fov = Math.min(width, height) * 0.94;
   const scale = fov / depth;
   return {
     x: width * 0.5 + x1 * scale,
@@ -93,9 +118,10 @@ function project3D(
 }
 
 /**
- * 무의존성 2.5D 3D 원근 투영 캔버스 엔진.
- * 오프라인 단일 HTML(file://), WebGL 불가 환경, 경량 모드 토글에서
- * Three.js 3D 엔진과 동일한 4D 재생·파급·최단 경로·위성 확장 기능을 100% 제공한다.
+ * 무의존성 2.5D 3D 투영 캔버스 엔진.
+ * 오프라인 단일 HTML(file://), WebGL 불가 환경, 경량 모드에서
+ * 5층 유리 데크 · 생애주기 레일 · 수직 테더 · 원근/직교 CAD · 층간 분해 ·
+ * 3단계 Focus+Context · 활성 한글 관계 뱃지 · 4D 콜아웃 핀을 동일하게 제공한다.
  */
 export function Fallback25DOntologyCanvas({
   nodes,
@@ -106,13 +132,21 @@ export function Fallback25DOntologyCanvas({
   expandedParentId,
   cameraPreset,
   cameraRequestNonce,
+  cameraMode,
+  explodeFactor,
+  showAllLinks,
+  hasActivePath,
+  hasActiveBlast,
   reducedMotion,
   onSelectNode,
+  onClearSelection,
   onHoverNode,
 }: OntologyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const screenNodesRef = useRef<Array<{ id: string; x: number; y: number; r: number; depth: number }>>([]);
+  const screenNodesRef = useRef<Array<{ id: string; x: number; y: number; r: number; depth: number }>>(
+    [],
+  );
   const pointerStateRef = useRef<{
     dragging: boolean;
     panning: boolean;
@@ -121,7 +155,7 @@ export function Fallback25DOntologyCanvas({
     lastY: number;
   }>({ dragging: false, panning: false, moved: false, lastX: 0, lastY: 0 });
 
-  const initialPreset = resolveCameraPreset(cameraPreset, undefined);
+  const initialPreset = resolveCameraPreset(cameraPreset, undefined, explodeFactor);
   const orbitRef = useRef<OrbitState>({
     yaw: initialPreset.yaw,
     pitch: initialPreset.pitch,
@@ -132,6 +166,7 @@ export function Fallback25DOntologyCanvas({
     goalDistance: initialPreset.distance,
     goalTarget: { ...initialPreset.target },
   });
+  const explodeAnimRef = useRef<number>(explodeFactor);
 
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
@@ -142,37 +177,67 @@ export function Fallback25DOntologyCanvas({
     selectedNodeId,
     hoveredNodeId,
     expandedParentId,
+    cameraMode,
+    explodeFactor,
+    showAllLinks,
+    hasActivePath,
+    hasActiveBlast,
     reducedMotion,
     nodeMap,
+    onSelectNode,
+    onClearSelection,
+    onHoverNode,
   });
-  propsRef.current = {
+
+  useEffect(() => {
+    propsRef.current = {
+      nodes,
+      links,
+      frame,
+      selectedNodeId,
+      hoveredNodeId,
+      expandedParentId,
+      cameraMode,
+      explodeFactor,
+      showAllLinks,
+      hasActivePath,
+      hasActiveBlast,
+      reducedMotion,
+      nodeMap,
+      onSelectNode,
+      onClearSelection,
+      onHoverNode,
+    };
+  }, [
     nodes,
     links,
     frame,
     selectedNodeId,
     hoveredNodeId,
     expandedParentId,
+    cameraMode,
+    explodeFactor,
+    showAllLinks,
+    hasActivePath,
+    hasActiveBlast,
     reducedMotion,
     nodeMap,
-  };
+    onSelectNode,
+    onClearSelection,
+    onHoverNode,
+  ]);
 
-  // 카메라 프리셋 변경 시 부드러운 목표 오빗 갱신
+  // 카메라 프리셋 적용
   useEffect(() => {
     const selected = selectedNodeId ? nodeMap.get(selectedNodeId) : undefined;
-    const cfg = resolveCameraPreset(cameraPreset, selected);
-    orbitRef.current.goalYaw = cfg.yaw;
-    orbitRef.current.goalPitch = cfg.pitch;
-    orbitRef.current.goalDistance = cfg.distance;
-    orbitRef.current.goalTarget = { ...cfg.target };
-    if (reducedMotion) {
-      orbitRef.current.yaw = cfg.yaw;
-      orbitRef.current.pitch = cfg.pitch;
-      orbitRef.current.distance = cfg.distance;
-      orbitRef.current.target = { ...cfg.target };
-    }
-  }, [cameraPreset, cameraRequestNonce, selectedNodeId, nodeMap, reducedMotion]);
+    const preset = resolveCameraPreset(cameraPreset, selected, explodeFactor);
+    orbitRef.current.goalYaw = preset.yaw;
+    orbitRef.current.goalPitch = preset.pitch;
+    orbitRef.current.goalDistance = preset.distance;
+    orbitRef.current.goalTarget = { ...preset.target };
+  }, [cameraPreset, cameraRequestNonce, selectedNodeId, nodeMap, explodeFactor]);
 
-  // 메인 렌더 루프 + ResizeObserver
+  // 렌더 루프 + 마우스/터치/휠 인터랙션
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
@@ -180,14 +245,14 @@ export function Fallback25DOntologyCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let width = Math.max(300, container.clientWidth);
-    let height = Math.max(360, container.clientHeight);
-    let dpr = Math.min(2, window.devicePixelRatio || 1);
+    let width = container.clientWidth || 720;
+    let height = container.clientHeight || 520;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     const resize = () => {
-      width = Math.max(280, container.clientWidth);
-      height = Math.max(320, container.clientHeight);
-      dpr = Math.min(2, window.devicePixelRatio || 1);
+      width = Math.max(280, container.clientWidth || 720);
+      height = Math.max(280, container.clientHeight || 520);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
@@ -195,513 +260,772 @@ export function Fallback25DOntologyCanvas({
     };
     resize();
 
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
-    ro?.observe(container);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    resizeObserver?.observe(container);
+
+    let isDocHidden = typeof document !== 'undefined' && document.hidden;
+    const onVisibility = () => {
+      isDocHidden = document.hidden;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const findHitNode = (localX: number, localY: number): string | null => {
+      const items = screenNodesRef.current;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i]!;
+        const dx = localX - it.x;
+        const dy = localY - it.y;
+        const hitR = Math.max(16, it.r + 6);
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          return it.id;
+        }
+      }
+      return null;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      pointerStateRef.current.dragging = true;
+      pointerStateRef.current.panning = e.shiftKey || e.button === 2;
+      pointerStateRef.current.moved = false;
+      pointerStateRef.current.lastX = e.clientX;
+      pointerStateRef.current.lastY = e.clientY;
+      canvas.setPointerCapture?.(e.pointerId);
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const localX = e.clientX - rect.left;
+      const localY = e.clientY - rect.top;
+      const p = pointerStateRef.current;
+
+      if (p.dragging) {
+        const dx = e.clientX - p.lastX;
+        const dy = e.clientY - p.lastY;
+        if (Math.abs(dx) + Math.abs(dy) > 3) p.moved = true;
+        p.lastX = e.clientX;
+        p.lastY = e.clientY;
+
+        if (p.panning) {
+          const panScale = orbitRef.current.goalDistance * 0.0022;
+          orbitRef.current.goalTarget.x -= dx * panScale;
+          orbitRef.current.goalTarget.y += dy * panScale;
+        } else {
+          orbitRef.current.goalYaw += dx * 0.0075;
+          orbitRef.current.goalPitch = Math.max(
+            -1.15,
+            Math.min(1.22, orbitRef.current.goalPitch + dy * 0.007),
+          );
+        }
+        return;
+      }
+
+      const hit = findHitNode(localX, localY);
+      canvas.style.cursor = hit ? 'pointer' : 'grab';
+      if (hit !== propsRef.current.hoveredNodeId) {
+        propsRef.current.onHoverNode(hit);
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const wasMoved = pointerStateRef.current.moved;
+      pointerStateRef.current.dragging = false;
+      pointerStateRef.current.panning = false;
+      if (!wasMoved) {
+        const rect = canvas.getBoundingClientRect();
+        const hit = findHitNode(e.clientX - rect.left, e.clientY - rect.top);
+        if (hit) {
+          propsRef.current.onSelectNode(hit);
+        } else {
+          propsRef.current.onClearSelection?.();
+        }
+      }
+    };
+
+    const onPointerLeave = () => {
+      pointerStateRef.current.dragging = false;
+      propsRef.current.onHoverNode(null);
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      orbitRef.current.goalDistance = Math.max(
+        10,
+        Math.min(56, orbitRef.current.goalDistance + e.deltaY * 0.022),
+      );
+    };
+
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointerleave', onPointerLeave);
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    canvas.addEventListener('contextmenu', onContextMenu);
 
     let rafId = 0;
-    const startTime = performance.now();
 
-    const drawFrame = (now: number) => {
-      const elapsed = propsRef.current.reducedMotion ? 0 : (now - startTime) * 0.001;
-      const orbit = orbitRef.current;
-      const damp = propsRef.current.reducedMotion ? 1 : 0.12;
-      orbit.yaw += (orbit.goalYaw - orbit.yaw) * damp;
-      orbit.pitch += (orbit.goalPitch - orbit.pitch) * damp;
-      orbit.distance += (orbit.goalDistance - orbit.distance) * damp;
-      orbit.target.x += (orbit.goalTarget.x - orbit.target.x) * damp;
-      orbit.target.y += (orbit.goalTarget.y - orbit.target.y) * damp;
-      orbit.target.z += (orbit.goalTarget.z - orbit.target.z) * damp;
+    const drawNodeShape = (
+      node: OntologyNode,
+      x: number,
+      y: number,
+      r: number,
+      color: string,
+      isSelected: boolean,
+      isHovered: boolean,
+      status: string,
+      tSec: number,
+      reduced: boolean,
+    ) => {
+      ctx.save();
+      if (node.type === 'station') {
+        // 받침대 링 + 육각 유리 코어 + 발광 내핵
+        ctx.beginPath();
+        ctx.ellipse(x, y + r * 0.5, r * 1.15, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#0d182d';
+        ctx.fill();
+        ctx.strokeStyle = `${color}aa`;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
 
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const ang = (Math.PI / 3) * i - Math.PI / 6;
+          const px = x + Math.cos(ang) * r;
+          const py = y + Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = `${color}44`;
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = isSelected ? 2.4 : 1.5;
+        ctx.stroke();
 
-      // 다크 옵시디언 전술 배경
+        ctx.beginPath();
+        ctx.arc(x, y, r * 0.42, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      } else if (node.type === 'case_area') {
+        // 다층 아키텍처 모듈 블록 (적층 사각 모듈 + 발광 라인)
+        const w = r * 1.9;
+        const h = r * 1.5;
+        ctx.beginPath();
+        traceRoundedRect(ctx, x - w / 2, y - h / 2, w, h, 4);
+        ctx.fillStyle = '#0d182d';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = isSelected ? 2.4 : 1.6;
+        ctx.stroke();
+
+        ctx.strokeStyle = `${color}cc`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x - w * 0.34, y - h * 0.14);
+        ctx.lineTo(x + w * 0.34, y - h * 0.14);
+        ctx.moveTo(x - w * 0.34, y + h * 0.16);
+        ctx.lineTo(x + w * 0.34, y + h * 0.16);
+        ctx.stroke();
+      } else if (node.type === 'safety_gate') {
+        // 육각 장갑 모놀리스 + 역회전 링 + 육각 방어막 쉴드 돔
+        const isAlert = status === 'blocked' || isSelected;
+        const shieldR = r * (isAlert ? 2.15 : 1.55);
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const ang = (Math.PI / 3) * i + (reduced ? 0 : tSec * (isAlert ? 0.55 : 0.15));
+          const px = x + Math.cos(ang) * shieldR;
+          const py = y + Math.sin(ang) * shieldR;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = isAlert ? `${color}3a` : `${color}14`;
+        ctx.fill();
+        ctx.strokeStyle = isAlert ? '#fde68a' : `${color}88`;
+        ctx.lineWidth = isAlert ? 2.1 : 1.1;
+        ctx.stroke();
+
+        ctx.beginPath();
+        for (let i = 0; i < 6; i++) {
+          const ang = (Math.PI / 3) * i;
+          const px = x + Math.cos(ang) * (r * 0.95);
+          const py = y + Math.sin(ang) * (r * 0.95);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else if (node.type === 'plane') {
+        // 리세스 유리 격리 패드 + 4코너 파일런 + Plane L 적색 봉쇄 펜스
+        const w = r * 3.1;
+        const h = r * 1.45;
+        ctx.beginPath();
+        traceRoundedRect(ctx, x - w / 2, y - h / 2, w, h, 5);
+        ctx.fillStyle = `${color}28`;
+        ctx.fill();
+        ctx.strokeStyle = node.id === 'plane:L' ? '#fb7185' : color;
+        ctx.lineWidth = isSelected || node.id === 'plane:L' ? 2.2 : 1.5;
+        ctx.stroke();
+
+        for (const [cx, cy] of [
+          [x - w / 2 + 3, y - h / 2 + 3],
+          [x + w / 2 - 3, y - h / 2 + 3],
+          [x - w / 2 + 3, y + h / 2 - 3],
+          [x + w / 2 - 3, y + h / 2 - 3],
+        ] as const) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, 2.2, 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+        }
+      } else {
+        // 위성 기술 노드
+        ctx.beginPath();
+        ctx.arc(x, y, Math.max(4.5, r * 0.72), 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+
+      if (isSelected || isHovered) {
+        ctx.beginPath();
+        ctx.arc(x, y, r * 1.65, 0, Math.PI * 2);
+        ctx.strokeStyle = isSelected ? '#ffffff' : `${color}cc`;
+        ctx.lineWidth = isSelected ? 2 : 1.2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    const renderFrame = (nowMs: number) => {
+      rafId = window.requestAnimationFrame(renderFrame);
+      if (isDocHidden) return;
+
+      const cur = propsRef.current;
+      const orb = orbitRef.current;
+      const lerp = cur.reducedMotion ? 0.35 : 0.14;
+      const tSec = nowMs * 0.001;
+
+      orb.yaw += (orb.goalYaw - orb.yaw) * lerp;
+      orb.pitch += (orb.goalPitch - orb.pitch) * lerp;
+      orb.distance += (orb.goalDistance - orb.distance) * lerp;
+      orb.target.x += (orb.goalTarget.x - orb.target.x) * lerp;
+      orb.target.y += (orb.goalTarget.y - orb.target.y) * lerp;
+      orb.target.z += (orb.goalTarget.z - orb.target.z) * lerp;
+
+      const exLerp = cur.reducedMotion ? 1.0 : 0.16;
+      explodeAnimRef.current += (cur.explodeFactor - explodeAnimRef.current) * exLerp;
+      const ex = explodeAnimRef.current;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      // 1. 깊은 네이비-슬레이트 배경
       const bgGrad = ctx.createRadialGradient(
         width * 0.5,
-        height * 0.42,
-        24,
+        height * 0.45,
+        30,
         width * 0.5,
         height * 0.5,
-        Math.max(width, height) * 0.78,
+        Math.max(width, height) * 0.76,
       );
-      bgGrad.addColorStop(0, '#0d1b34');
+      bgGrad.addColorStop(0, '#0b162d');
       bgGrad.addColorStop(0.55, '#070f20');
       bgGrad.addColorStop(1, '#040812');
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, width, height);
 
-      // 5층 아키텍처 Y축 반투명 전술 그리드 평면
-      for (const layer of ONTOLOGY_LAYERS) {
-        const y = layer.y;
-        const corners = [
-          project3D({ x: -13.8, y, z: -6.8 }, orbit, width, height),
-          project3D({ x: 13.8, y, z: -6.8 }, orbit, width, height),
-          project3D({ x: 13.8, y, z: 7.4 }, orbit, width, height),
-          project3D({ x: -13.8, y, z: 7.4 }, orbit, width, height),
-        ];
-        if (corners.every((c) => c.visible)) {
+      // 2. 5층 반투명 유리 데크 (바닥부터 상단 순으로 투영)
+      const layersBottomToTop = [...ONTOLOGY_LAYERS].reverse();
+      for (const layer of layersBottomToTop) {
+        const deckY = computeExplodedY(layer.y, ex) + DECK_FLOOR_OFFSET;
+        const c1 = project3D({ x: -DECK_HALF_W, y: deckY, z: -DECK_HALF_D }, orb, width, height, cur.cameraMode);
+        const c2 = project3D({ x: DECK_HALF_W, y: deckY, z: -DECK_HALF_D }, orb, width, height, cur.cameraMode);
+        const c3 = project3D({ x: DECK_HALF_W, y: deckY, z: DECK_HALF_D }, orb, width, height, cur.cameraMode);
+        const c4 = project3D({ x: -DECK_HALF_W, y: deckY, z: DECK_HALF_D }, orb, width, height, cur.cameraMode);
+        if (!c1.visible || !c2.visible || !c3.visible || !c4.visible) continue;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(c1.x, c1.y);
+        ctx.lineTo(c2.x, c2.y);
+        ctx.lineTo(c3.x, c3.y);
+        ctx.lineTo(c4.x, c4.y);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(10, 20, 38, 0.34)';
+        ctx.fill();
+        ctx.strokeStyle = `${layer.color}66`;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // 미세 좌표 격자 (X 5선 + Z 3선)
+        ctx.strokeStyle = `${layer.color}1e`;
+        ctx.lineWidth = 0.7;
+        for (let gx = -9.6; gx <= 9.6; gx += 4.8) {
+          const ga = project3D({ x: gx, y: deckY, z: -DECK_HALF_D }, orb, width, height, cur.cameraMode);
+          const gb = project3D({ x: gx, y: deckY, z: DECK_HALF_D }, orb, width, height, cur.cameraMode);
           ctx.beginPath();
-          ctx.moveTo(corners[0]!.x, corners[0]!.y);
-          ctx.lineTo(corners[1]!.x, corners[1]!.y);
-          ctx.lineTo(corners[2]!.x, corners[2]!.y);
-          ctx.lineTo(corners[3]!.x, corners[3]!.y);
-          ctx.closePath();
-          ctx.fillStyle = 'rgba(56, 189, 248, 0.022)';
+          ctx.moveTo(ga.x, ga.y);
+          ctx.lineTo(gb.x, gb.y);
+          ctx.stroke();
+        }
+        for (let gz = -4; gz <= 4; gz += 4) {
+          const ga = project3D({ x: -DECK_HALF_W, y: deckY, z: gz }, orb, width, height, cur.cameraMode);
+          const gb = project3D({ x: DECK_HALF_W, y: deckY, z: gz }, orb, width, height, cur.cameraMode);
+          ctx.beginPath();
+          ctx.moveTo(ga.x, ga.y);
+          ctx.lineTo(gb.x, gb.y);
+          ctx.stroke();
+        }
+
+        // 좌측 데크 계층 라벨
+        if (c4.x > 8 && c4.x < width - 110 && c4.y > 38 && c4.y < height - 30) {
+          const tag = `${layer.code} ${layer.shortLabel}`;
+          ctx.font = '700 10.5px Pretendard, system-ui, sans-serif';
+          const tw = ctx.measureText(tag).width + 12;
+          ctx.beginPath();
+          traceRoundedRect(ctx, c4.x + 4, c4.y - 16, tw, 17, 4);
+          ctx.fillStyle = 'rgba(5, 10, 20, 0.84)';
           ctx.fill();
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.11)';
+          ctx.strokeStyle = `${layer.color}88`;
           ctx.lineWidth = 1;
           ctx.stroke();
+          ctx.fillStyle = layer.color;
+          ctx.fillText(tag, c4.x + 10, c4.y - 4);
+        }
+        ctx.restore();
+      }
 
-          // 계층 좌측 마이크로 라벨
-          ctx.font = '600 10px ui-sans-serif, system-ui, sans-serif';
-          ctx.fillStyle = 'rgba(148, 163, 184, 0.52)';
-          ctx.textAlign = 'left';
-          ctx.fillText(layer.shortLabel, corners[0]!.x + 6, corners[0]!.y - 3);
+      // 3. 최하단 앞쪽 X축 생애주기 진행 레일 (시작 → 설계 → 구현 → 테스트 → 배포 → 운영)
+      const railY = computeExplodedY(-6.4, ex) + DECK_FLOOR_OFFSET + 0.04;
+      const railStart = project3D({ x: -13.2, y: railY, z: 8.85 }, orb, width, height, cur.cameraMode);
+      const railEnd = project3D({ x: 13.4, y: railY, z: 8.85 }, orb, width, height, cur.cameraMode);
+      if (railStart.visible && railEnd.visible) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(railStart.x, railStart.y);
+        ctx.lineTo(railEnd.x, railEnd.y);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 방향 화살촉
+        const rAng = Math.atan2(railEnd.y - railStart.y, railEnd.x - railStart.x);
+        ctx.beginPath();
+        ctx.moveTo(railEnd.x, railEnd.y);
+        ctx.lineTo(railEnd.x - Math.cos(rAng - 0.45) * 9, railEnd.y - Math.sin(rAng - 0.45) * 9);
+        ctx.lineTo(railEnd.x - Math.cos(rAng + 0.45) * 9, railEnd.y - Math.sin(rAng + 0.45) * 9);
+        ctx.closePath();
+        ctx.fillStyle = '#38bdf8';
+        ctx.fill();
+
+        ctx.font = '700 10px Pretendard, system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        for (const tick of LIFECYCLE_AXIS_TICKS) {
+          const tp = project3D({ x: tick.x, y: railY, z: 9.25 }, orb, width, height, cur.cameraMode);
+          if (!tp.visible || tp.x < 18 || tp.x > width - 18 || tp.y > height - 20) continue;
+          ctx.beginPath();
+          ctx.arc(tp.x, tp.y - 6, 2.6, 0, Math.PI * 2);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.fill();
+          ctx.fillStyle = '#bae6fd';
+          ctx.fillText(tick.label, tp.x, tp.y + 8);
+        }
+        ctx.restore();
+      }
+
+      // 4. 노드 위치 투영 캐시 (explodeFactor 반영)
+      const projectedNodeMap = new Map<string, { node: OntologyNode; pt: ProjectedPoint; wy: number }>();
+      for (const node of cur.nodes) {
+        const wy = computeExplodedY(node.position.y, ex);
+        const pt = project3D(
+          { x: node.position.x, y: wy, z: node.position.z },
+          orb,
+          width,
+          height,
+          cur.cameraMode,
+        );
+        if (pt.visible) {
+          projectedNodeMap.set(node.id, { node, pt, wy });
         }
       }
 
-      const {
-        nodes: curNodes,
-        links: curLinks,
-        frame: curFrame,
-        selectedNodeId: curSelected,
-        hoveredNodeId: curHovered,
-        expandedParentId: curExpanded,
-        nodeMap: curNodeMap,
-      } = propsRef.current;
+      // 5. 3단계 Focus + Context 링크 렌더링
+      const focusNodeId = cur.hoveredNodeId ?? cur.selectedNodeId;
+      const hasCausalFocus =
+        focusNodeId !== null ||
+        cur.hasActivePath ||
+        cur.frame.mode === 'kinetic' ||
+        (cur.frame.mode === 'blast' && cur.hasActiveBlast);
 
-      // 위성 궤도 링 표시
-      if (curExpanded) {
-        const parent = curNodeMap.get(curExpanded);
-        if (parent) {
-          for (const radius of [2.35, 3.55]) {
+      const activeNeighborSet = new Set<string>();
+      if (focusNodeId) activeNeighborSet.add(focusNodeId);
+
+      const badgeCandidates: ProjectedRelationBadge[] = [];
+
+      for (let li = 0; li < cur.links.length; li++) {
+        const link = cur.links[li]!;
+        const status = cur.frame.linkStatus.get(link.id) ?? 'normal';
+        const tier = computeLinkVisibilityTier({
+          link,
+          linkStatus: status,
+          focusNodeId,
+          showAllLinks: cur.showAllLinks,
+          mode: cur.frame.mode,
+          hasActivePath: cur.hasActivePath,
+          hasActiveBlast: cur.hasActiveBlast,
+          expandedParentId: cur.expandedParentId,
+        });
+        if (tier === 'hidden') continue;
+
+        const srcInfo = projectedNodeMap.get(link.source);
+        const dstInfo = projectedNodeMap.get(link.target);
+        if (!srcInfo || !dstInfo) continue;
+
+        const ctrl3D = computeArcControlPoint(
+          { x: srcInfo.node.position.x, y: srcInfo.wy, z: srcInfo.node.position.z },
+          { x: dstInfo.node.position.x, y: dstInfo.wy, z: dstInfo.node.position.z },
+        );
+        const cp = project3D(ctrl3D, orb, width, height, cur.cameraMode);
+        if (!cp.visible) continue;
+
+        const color = resolveLinkColor(link, status);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(srcInfo.pt.x, srcInfo.pt.y);
+        ctx.quadraticCurveTo(cp.x, cp.y, dstInfo.pt.x, dstInfo.pt.y);
+
+        if (tier === 'context') {
+          ctx.strokeStyle = '#64748b';
+          ctx.globalAlpha = hasCausalFocus ? 0.05 : 0.065;
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        } else if (tier === 'backbone') {
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = status === 'highlighted' ? 0.8 : 0.62;
+          ctx.lineWidth = 1.9;
+          ctx.stroke();
+
+          if (!cur.reducedMotion) {
+            const u = (tSec * 0.25 + (li % 11) * 0.09) % 1;
+            const inv = 1 - u;
+            const px = inv * inv * srcInfo.pt.x + 2 * inv * u * cp.x + u * u * dstInfo.pt.x;
+            const py = inv * inv * srcInfo.pt.y + 2 * inv * u * cp.y + u * u * dstInfo.pt.y;
             ctx.beginPath();
-            let started = false;
-            for (let step = 0; step <= 48; step++) {
-              const ang = (step / 48) * Math.PI * 2;
-              const p = project3D(
-                {
-                  x: parent.position.x + Math.cos(ang) * radius,
-                  y: parent.position.y + Math.sin(ang * 2) * 0.4,
-                  z: parent.position.z + Math.sin(ang) * radius,
-                },
-                orbit,
-                width,
-                height,
-              );
-              if (!p.visible) continue;
-              if (!started) {
-                ctx.moveTo(p.x, p.y);
-                started = true;
-              } else {
-                ctx.lineTo(p.x, p.y);
-              }
-            }
-            ctx.strokeStyle = 'rgba(167, 139, 250, 0.28)';
-            ctx.lineWidth = 1;
-            ctx.setLineDash([4, 4]);
-            ctx.stroke();
-            ctx.setLineDash([]);
+            ctx.arc(px, py, 2.3, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.globalAlpha = 0.92;
+            ctx.fill();
+          }
+        } else {
+          // tier === 'active': 굵은 발광 광섬유 + 방향 화살촉 + 중점 한글 관계 뱃지
+          activeNeighborSet.add(link.source);
+          activeNeighborSet.add(link.target);
+
+          ctx.strokeStyle = color;
+          ctx.globalAlpha = 0.3;
+          ctx.lineWidth = 6.2;
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(srcInfo.pt.x, srcInfo.pt.y);
+          ctx.quadraticCurveTo(cp.x, cp.y, dstInfo.pt.x, dstInfo.pt.y);
+          ctx.globalAlpha = 0.95;
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+
+          // u=0.75 방향 화살촉
+          const u = 0.75;
+          const inv = 1 - u;
+          const ax = inv * inv * srcInfo.pt.x + 2 * inv * u * cp.x + u * u * dstInfo.pt.x;
+          const ay = inv * inv * srcInfo.pt.y + 2 * inv * u * cp.y + u * u * dstInfo.pt.y;
+          const tx = 2 * inv * (cp.x - srcInfo.pt.x) + 2 * u * (dstInfo.pt.x - cp.x);
+          const ty = 2 * inv * (cp.y - srcInfo.pt.y) + 2 * u * (dstInfo.pt.y - cp.y);
+          const ang = Math.atan2(ty, tx);
+          ctx.beginPath();
+          ctx.moveTo(ax + Math.cos(ang) * 5, ay + Math.sin(ang) * 5);
+          ctx.lineTo(ax - Math.cos(ang - 0.5) * 7, ay - Math.sin(ang - 0.5) * 7);
+          ctx.lineTo(ax - Math.cos(ang + 0.5) * 7, ay - Math.sin(ang + 0.5) * 7);
+          ctx.closePath();
+          ctx.fillStyle = color;
+          ctx.fill();
+
+          // 중점 한글 관계 뱃지 후보 수집
+          const mx = 0.25 * srcInfo.pt.x + 0.5 * cp.x + 0.25 * dstInfo.pt.x;
+          const my = 0.25 * srcInfo.pt.y + 0.5 * cp.y + 0.25 * dstInfo.pt.y;
+          badgeCandidates.push({
+            id: link.id,
+            text: getLinkRelationBadgeLabel(link, status),
+            x: mx,
+            y: my,
+            color,
+            priority: status === 'blocked' ? 98 : status === 'path' ? 94 : 82,
+          });
+
+          if (!cur.reducedMotion) {
+            const pu = (tSec * 0.55 + (li % 7) * 0.14) % 1;
+            const pinv = 1 - pu;
+            const px = pinv * pinv * srcInfo.pt.x + 2 * pinv * pu * cp.x + pu * pu * dstInfo.pt.x;
+            const py = pinv * pinv * srcInfo.pt.y + 2 * pinv * pu * cp.y + pu * pu * dstInfo.pt.y;
+            ctx.beginPath();
+            ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
           }
         }
-      }
-
-      // 3D 곡선 링크 + 에너지 펄스 파티클
-      const projCache = new Map<string, ProjectedPoint>();
-      for (const n of curNodes) {
-        projCache.set(n.id, project3D(n.position, orbit, width, height));
-      }
-
-      for (let i = 0; i < curLinks.length; i++) {
-        const link = curLinks[i]!;
-        const srcNode = curNodeMap.get(link.source);
-        const dstNode = curNodeMap.get(link.target);
-        if (!srcNode || !dstNode) continue;
-
-        const p1 = projCache.get(link.source);
-        const p2 = projCache.get(link.target);
-        if (!p1?.visible || !p2?.visible) continue;
-
-        const ctrl3D = computeArcControlPoint(srcNode.position, dstNode.position);
-        const pc = project3D(ctrl3D, orbit, width, height);
-        if (!pc.visible) continue;
-
-        const status = curFrame.linkStatus.get(link.id) ?? 'normal';
-        const color = resolveLinkColor(link, status);
-        const touchesSelection =
-          curSelected !== null && (link.source === curSelected || link.target === curSelected);
-
-        let alpha = 0.24;
-        let lineW = 1.1;
-        if (status === 'inactive') {
-          alpha = 0.05;
-          lineW = 0.7;
-        } else if (status === 'path') {
-          alpha = 0.96;
-          lineW = 3.2;
-        } else if (status === 'impacted' || status === 'blocked') {
-          alpha = 0.88;
-          lineW = 2.4;
-        } else if (status === 'recovered' || status === 'highlighted') {
-          alpha = 0.72;
-          lineW = 1.9;
-        } else if (touchesSelection) {
-          alpha = 0.78;
-          lineW = 2.0;
-        }
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = color;
-        ctx.lineWidth = lineW;
-        if (status === 'path') {
-          ctx.shadowColor = '#fde047';
-          ctx.shadowBlur = 10;
-        }
-        ctx.beginPath();
-        ctx.moveTo(p1.x, p1.y);
-        ctx.quadraticCurveTo(pc.x, pc.y, p2.x, p2.y);
-        ctx.stroke();
-
-        // 방향성 에너지 펄스 파티클 (활성·파급·경로 링크)
-        if (
-          status !== 'inactive' &&
-          (status === 'path' ||
-            status === 'impacted' ||
-            status === 'blocked' ||
-            status === 'highlighted' ||
-            status === 'recovered' ||
-            touchesSelection)
-        ) {
-          const speed = status === 'path' ? 0.65 : status === 'impacted' ? 0.55 : 0.34;
-          const u = (elapsed * speed + (i * 0.17) % 1) % 1;
-          const inv = 1 - u;
-          const px = inv * inv * p1.x + 2 * inv * u * pc.x + u * u * p2.x;
-          const py = inv * inv * p1.y + 2 * inv * u * pc.y + u * u * p2.y;
-          ctx.globalAlpha = 0.95;
-          ctx.fillStyle = status === 'path' ? '#fef08a' : color;
-          ctx.beginPath();
-          ctx.arc(px, py, status === 'path' ? 3.5 : 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
         ctx.restore();
       }
 
-      // 4D Kinetic / Blast 충격파 링
-      for (const sw of curFrame.shockwaveOrigins) {
-        const node = curNodeMap.get(sw.nodeId);
-        if (!node) continue;
-        const center = projCache.get(sw.nodeId);
-        if (!center?.visible) continue;
-        const pulse = propsRef.current.reducedMotion ? 0.6 : (elapsed * 0.9) % 1;
-        const rx = Math.max(12, sw.radius * center.scale * (0.45 + pulse * 0.55));
+      // 6. 4D 충격파 확장 링
+      for (const sw of cur.frame.shockwaveOrigins) {
+        const info = projectedNodeMap.get(sw.nodeId);
+        if (!info) continue;
+        const pulse = cur.reducedMotion ? 0.5 : (tSec * 0.72) % 1;
+        const radPx = Math.max(14, sw.radius * info.pt.scale * (0.38 + pulse * 0.55));
         ctx.save();
+        ctx.beginPath();
+        ctx.ellipse(info.pt.x, info.pt.y + 6, radPx, radPx * 0.48, 0, 0, Math.PI * 2);
         ctx.strokeStyle = sw.color;
-        ctx.globalAlpha = Math.max(0.12, 0.78 * (1 - pulse * 0.72));
-        ctx.lineWidth = 2.1;
-        ctx.beginPath();
-        ctx.ellipse(center.x, center.y, rx, rx * 0.58, 0, 0, Math.PI * 2);
+        ctx.globalAlpha = Math.max(0.15, (1 - pulse) * 0.82);
+        ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.restore();
       }
 
-      // Z-정렬(Painter's Algorithm: 먼 노드 → 가까운 노드)
-      const renderItems: Array<{ node: OntologyNode; proj: ProjectedPoint }> = [];
-      for (const node of curNodes) {
-        const proj = projCache.get(node.id);
-        if (proj?.visible) renderItems.push({ node, proj });
-      }
-      renderItems.sort((a, b) => b.proj.depth - a.proj.depth);
-
+      // 7. 수직 광선 테더 + 바닥 접지 링 + Depth 정렬 노드 렌더링
+      const sortedNodes = Array.from(projectedNodeMap.values()).sort((a, b) => b.pt.depth - a.pt.depth);
       const hitList: Array<{ id: string; x: number; y: number; r: number; depth: number }> = [];
       const labelCandidates: ProjectedLabel[] = [];
 
-      for (const { node, proj } of renderItems) {
-        const status = curFrame.nodeStatus.get(node.id) ?? 'normal';
-        const color = resolveNodeColor(node, status);
-        const isSelected = node.id === curSelected;
-        const isHovered = node.id === curHovered;
+      for (const { node, pt, wy } of sortedNodes) {
+        const status = cur.frame.nodeStatus.get(node.id) ?? 'normal';
+        const isSel = node.id === cur.selectedNodeId;
+        const isHov = node.id === cur.hoveredNodeId;
+        const isCausalNode =
+          isSel ||
+          isHov ||
+          status === 'origin' ||
+          status === 'impacted' ||
+          status === 'blocked' ||
+          status === 'recovered' ||
+          status === 'path' ||
+          activeNeighborSet.has(node.id);
+        const dimmed = hasCausalFocus && !isCausalNode && status !== 'inactive';
 
-        const baseSize =
-          node.type === 'plane'
-            ? 0.95
+        const color = resolveNodeColor(node, status);
+        const baseR =
+          node.type === 'technology'
+            ? 6.2
             : node.type === 'safety_gate'
-              ? 0.78
-              : node.type === 'case_area'
-                ? 0.72
-                : node.type === 'technology'
-                  ? 0.42
-                  : 0.66;
-        const r = Math.max(5.5, Math.min(24, baseSize * proj.scale));
-        hitList.push({ id: node.id, x: proj.x, y: proj.y, r: Math.max(12, r + 5), depth: proj.depth });
+              ? 12.2
+              : node.type === 'plane'
+                ? 13.0
+                : 10.6;
+        const r = Math.max(4.5, Math.min(20, (baseR * pt.scale) / 23));
+
+        // 수직 테더 & 바닥 접지 링
+        if (node.type !== 'plane') {
+          const floorPt = project3D(
+            { x: node.position.x, y: wy + DECK_FLOOR_OFFSET, z: node.position.z },
+            orb,
+            width,
+            height,
+            cur.cameraMode,
+          );
+          if (floorPt.visible) {
+            ctx.save();
+            ctx.globalAlpha = status === 'inactive' ? 0.08 : dimmed ? 0.14 : 0.52;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            ctx.moveTo(pt.x, pt.y + r * 0.4);
+            ctx.lineTo(floorPt.x, floorPt.y);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.ellipse(floorPt.x, floorPt.y, r * 0.72, r * 0.3, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
 
         ctx.save();
-        ctx.globalAlpha = status === 'inactive' ? 0.2 : 1;
-
-        // 방사형 전술 글로우
-        const glowR = r * (isSelected || status === 'origin' || status === 'blocked' ? 2.8 : 2.1);
-        const glow = ctx.createRadialGradient(proj.x, proj.y, r * 0.15, proj.x, proj.y, glowR);
-        glow.addColorStop(0, `${color}aa`);
-        glow.addColorStop(0.5, `${color}30`);
-        glow.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = glow;
-        ctx.beginPath();
-        ctx.arc(proj.x, proj.y, glowR, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Object Type별 구별된 지오메트리 실루엣
-        ctx.fillStyle = color;
-        ctx.strokeStyle = isSelected ? '#ffffff' : isHovered ? '#e2e8f0' : 'rgba(248,250,252,0.55)';
-        ctx.lineWidth = isSelected ? 2.4 : isHovered ? 1.8 : 1.1;
-
-        if (node.type === 'plane') {
-          const w = r * 2.2;
-          const h = r * 1.15;
-          ctx.fillStyle = `${color}36`;
-          ctx.fillRect(proj.x - w / 2, proj.y - h / 2, w, h);
-          ctx.strokeStyle = color;
-          ctx.lineWidth = isSelected ? 2.4 : 1.7;
-          ctx.strokeRect(proj.x - w / 2, proj.y - h / 2, w, h);
-          if (node.id === 'plane:L') {
-            ctx.beginPath();
-            ctx.moveTo(proj.x - w * 0.35, proj.y - h * 0.35);
-            ctx.lineTo(proj.x + w * 0.35, proj.y + h * 0.35);
-            ctx.moveTo(proj.x + w * 0.35, proj.y - h * 0.35);
-            ctx.lineTo(proj.x - w * 0.35, proj.y + h * 0.35);
-            ctx.stroke();
-          }
-        } else if (node.type === 'safety_gate') {
-          // 방어 링 + 정팔면체 다이아몬드
-          ctx.beginPath();
-          ctx.ellipse(proj.x, proj.y, r * 1.65, r * 0.68, elapsed * 0.7, 0, Math.PI * 2);
-          ctx.strokeStyle = `${color}cc`;
-          ctx.lineWidth = 1.6;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.moveTo(proj.x, proj.y - r * 1.25);
-          ctx.lineTo(proj.x + r * 1.05, proj.y);
-          ctx.lineTo(proj.x, proj.y + r * 1.25);
-          ctx.lineTo(proj.x - r * 1.05, proj.y);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        } else if (node.type === 'case_area') {
-          // 프리즘 다이아몬드
-          ctx.beginPath();
-          ctx.moveTo(proj.x, proj.y - r * 1.15);
-          ctx.lineTo(proj.x + r * 0.95, proj.y - r * 0.2);
-          ctx.lineTo(proj.x + r * 0.65, proj.y + r * 1.0);
-          ctx.lineTo(proj.x - r * 0.65, proj.y + r * 1.0);
-          ctx.lineTo(proj.x - r * 0.95, proj.y - r * 0.2);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        } else if (node.type === 'station') {
-          // 정이십면체 실루엣(육각형)
-          ctx.beginPath();
-          for (let k = 0; k < 6; k++) {
-            const ang = (k / 6) * Math.PI * 2 - Math.PI / 6;
-            const vx = proj.x + Math.cos(ang) * r;
-            const vy = proj.y + Math.sin(ang) * r;
-            if (k === 0) ctx.moveTo(vx, vy);
-            else ctx.lineTo(vx, vy);
-          }
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          // 위성 기술 구체
-          ctx.beginPath();
-          ctx.arc(proj.x, proj.y, r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-
-        if (isSelected) {
-          ctx.beginPath();
-          ctx.arc(proj.x, proj.y, r + 5.5, 0, Math.PI * 2);
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.6;
-          ctx.setLineDash([4, 3]);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
+        ctx.globalAlpha = status === 'inactive' ? 0.18 : dimmed ? 0.28 : 1;
+        drawNodeShape(node, pt.x, pt.y, r, color, isSel, isHov, status, tSec, cur.reducedMotion);
         ctx.restore();
 
-        if (status !== 'inactive' || isSelected || isHovered) {
-          let priority = 100 - proj.depth;
-          if (isSelected) priority += 1000;
-          if (isHovered) priority += 800;
-          if (status === 'origin' || status === 'blocked' || status === 'path') priority += 500;
-          if (status === 'impacted' || status === 'recovered') priority += 300;
-          if (node.isLandmark) priority += 160;
-          if (node.type === 'plane' || node.type === 'safety_gate') priority += 180;
-          if (node.type === 'technology') priority -= 40;
+        hitList.push({ id: node.id, x: pt.x, y: pt.y, r, depth: pt.depth });
+
+        if (status !== 'inactive') {
+          let prio = node.isLandmark ? 62 : 34;
+          if (node.type === 'safety_gate' || node.type === 'plane') prio += 20;
+          if (node.type === 'technology') prio -= 14;
+          if (status === 'origin' || status === 'blocked') prio += 40;
+          else if (status === 'path' || status === 'impacted' || status === 'recovered') prio += 28;
+          if (isCausalNode && hasCausalFocus) prio += 22;
+          if (dimmed) prio -= 30;
+          if (isHov) prio += 75;
+          if (isSel) prio += 100;
 
           labelCandidates.push({
             id: node.id,
             text: node.shortLabel,
-            x: proj.x,
-            y: proj.y - r - 2,
+            x: pt.x,
+            y: pt.y - r * 0.7,
             color,
             status,
-            isSelected,
-            isHovered,
+            isSelected: isSel,
+            isHovered: isHov,
+            dimmed,
             type: node.type,
-            priority,
+            priority: prio,
           });
         }
       }
-
-      // 히트 테스트용은 가까운 노드 우선
-      hitList.sort((a, b) => a.depth - b.depth);
       screenNodesRef.current = hitList;
 
-      // 충돌 회피 한글 라벨 렌더링
-      const visibleLabels = cullOverlappingLabels(labelCandidates, width, height, width < 520 ? 14 : 26);
-      ctx.font = '600 11px "Pretendard Variable", "Noto Sans KR", system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-
-      for (const lbl of visibleLabels) {
-        const textW = ctx.measureText(lbl.text).width;
-        const padX = 7;
-        const boxW = textW + padX * 2 + 8;
-        const boxH = 20;
-        const bx = lbl.x - boxW / 2;
-        const by = lbl.y - boxH - 4;
-
+      // 8. 4D 단계 콜아웃 핀 투영
+      const calloutCandidates: ProjectedCalloutPin[] = [];
+      for (const co of cur.frame.callouts) {
+        const info = projectedNodeMap.get(co.nodeId);
+        if (!info) continue;
+        calloutCandidates.push({
+          nodeId: co.nodeId,
+          stepBadge: co.stepBadge,
+          tone: co.tone,
+          x: info.pt.x,
+          y: info.pt.y - 28,
+          priority: co.priority,
+        });
+      }
+      const placedCallouts = cullOverlappingBadges(
+        calloutCandidates,
+        width,
+        height,
+        (c) => ({ w: Math.max(72, c.stepBadge.length * 8.5 + 18), h: 22 }),
+        8,
+      );
+      const occupiedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+      for (const co of placedCallouts) {
         ctx.save();
-        ctx.fillStyle = lbl.isSelected
-          ? 'rgba(15, 23, 42, 0.94)'
-          : 'rgba(6, 12, 26, 0.82)';
-        ctx.strokeStyle = lbl.isSelected
-          ? '#ffffff'
-          : lbl.status === 'blocked'
-            ? '#f59e0b'
-            : lbl.status === 'origin' || lbl.status === 'impacted'
-              ? '#fb7185'
-              : lbl.status === 'path'
-                ? '#fde047'
-                : 'rgba(148, 163, 184, 0.32)';
-        ctx.lineWidth = lbl.isSelected ? 1.5 : 1;
-
+        ctx.font = '800 10.5px Pretendard, system-ui, sans-serif';
+        const w = ctx.measureText(co.stepBadge).width + 16;
+        const h = 21;
+        const bx = co.x - w / 2;
+        const by = co.y - h / 2;
+        const bg =
+          co.tone === 'blocked'
+            ? 'rgba(245, 158, 11, 0.94)'
+            : co.tone === 'recovered'
+              ? 'rgba(16, 185, 129, 0.94)'
+              : 'rgba(244, 63, 94, 0.94)';
+        const fg = co.tone === 'blocked' ? '#0b1120' : '#ffffff';
         ctx.beginPath();
-        traceRoundedRect(ctx, bx, by, boxW, boxH, 6);
+        traceRoundedRect(ctx, bx, by, w, h, 999);
+        ctx.fillStyle = bg;
         ctx.fill();
+        ctx.fillStyle = fg;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(co.stepBadge, co.x, co.y);
+        ctx.restore();
+        occupiedBoxes.push({ x1: bx, y1: by, x2: bx + w, y2: by + h });
+      }
+
+      // 9. 활성 링크 중점 한글 관계 뱃지
+      const placedBadges = cullOverlappingBadges(
+        badgeCandidates,
+        width,
+        height,
+        (b) => ({ w: Math.max(52, b.text.length * 8 + 16), h: 19 }),
+        10,
+        occupiedBoxes,
+      );
+      for (const b of placedBadges) {
+        ctx.save();
+        ctx.font = '700 10px Pretendard, system-ui, sans-serif';
+        const w = ctx.measureText(b.text).width + 14;
+        const h = 18;
+        ctx.beginPath();
+        traceRoundedRect(ctx, b.x - w / 2, b.y - h / 2, w, h, 999);
+        ctx.fillStyle = 'rgba(5, 10, 20, 0.92)';
+        ctx.fill();
+        ctx.strokeStyle = `${b.color}cc`;
+        ctx.lineWidth = 1.1;
         ctx.stroke();
-
-        // 타입 도트
-        ctx.fillStyle = lbl.color;
-        ctx.beginPath();
-        ctx.arc(bx + 8, by + boxH / 2, 3, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = '#f8fafc';
-        ctx.fillText(lbl.text, lbl.x + 4, by + boxH / 2 + 0.5);
+        ctx.fillStyle = b.color;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(b.text, b.x, b.y);
         ctx.restore();
       }
 
-      rafId = window.requestAnimationFrame(drawFrame);
+      // 10. 충돌 회피 노드 한글 라벨
+      const placedLabels = cullOverlappingLabels(
+        labelCandidates,
+        width,
+        height,
+        width < 520 ? 12 : 24,
+      );
+      for (const lbl of placedLabels) {
+        ctx.save();
+        ctx.globalAlpha = lbl.dimmed ? 0.44 : 1;
+        ctx.font = lbl.isSelected
+          ? '700 11.5px Pretendard, system-ui, sans-serif'
+          : '600 10.5px Pretendard, system-ui, sans-serif';
+        const tw = ctx.measureText(lbl.text).width;
+        const bw = tw + 18;
+        const bh = 20;
+        const bx = lbl.x - bw / 2;
+        const by = lbl.y - bh - 6;
+
+        ctx.beginPath();
+        traceRoundedRect(ctx, bx, by, bw, bh, 5);
+        ctx.fillStyle = lbl.isSelected ? 'rgba(15, 23, 42, 0.95)' : 'rgba(5, 10, 20, 0.82)';
+        ctx.fill();
+        ctx.strokeStyle = lbl.isSelected ? lbl.color : `${lbl.color}77`;
+        ctx.lineWidth = lbl.isSelected ? 1.5 : 1;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(bx + 7, by + bh / 2, 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = lbl.color;
+        ctx.fill();
+
+        ctx.fillStyle = '#f1f5f9';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl.text, bx + 13, by + bh / 2);
+        ctx.restore();
+      }
+
+      ctx.restore();
     };
 
-    const onNativeWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const orbit = orbitRef.current;
-      orbit.goalDistance = Math.max(9, Math.min(54, orbit.goalDistance + e.deltaY * 0.02));
-    };
-    canvas.addEventListener('wheel', onNativeWheel, { passive: false });
-
-    rafId = window.requestAnimationFrame(drawFrame);
+    rafId = window.requestAnimationFrame(renderFrame);
 
     return () => {
       window.cancelAnimationFrame(rafId);
-      canvas.removeEventListener('wheel', onNativeWheel);
-      ro?.disconnect();
+      resizeObserver?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+      canvas.removeEventListener('pointermove', onPointerMove);
+      canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointerleave', onPointerLeave);
+      canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('contextmenu', onContextMenu);
     };
   }, []);
 
-  const findHitNode = (clientX: number, clientY: number): string | null => {
-    const canvas = canvasRef.current;
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
-    for (const item of screenNodesRef.current) {
-      const dist = Math.hypot(x - item.x, y - item.y);
-      if (dist <= item.r) return item.id;
-    }
-    return null;
-  };
-
   return (
-    <div
-      ref={containerRef}
-      className="ontology-canvas-host"
-      data-renderer="canvas25d"
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <canvas
-        ref={canvasRef}
-        className="ontology-canvas-el"
-        role="img"
-        aria-label="Palantir 3D/4D 온톨로지 2.5D 원근 투영 캔버스 — 드래그로 회전, 휠로 줌, 노드 클릭으로 객체 탐색"
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId);
-          pointerStateRef.current = {
-            dragging: true,
-            panning: e.button === 2 || e.shiftKey,
-            moved: false,
-            lastX: e.clientX,
-            lastY: e.clientY,
-          };
-        }}
-        onPointerMove={(e) => {
-          const ps = pointerStateRef.current;
-          if (ps.dragging) {
-            const dx = e.clientX - ps.lastX;
-            const dy = e.clientY - ps.lastY;
-            if (Math.hypot(dx, dy) > 2) ps.moved = true;
-            ps.lastX = e.clientX;
-            ps.lastY = e.clientY;
-            const orbit = orbitRef.current;
-            if (ps.panning) {
-              const factor = orbit.distance * 0.0022;
-              orbit.goalTarget.x -= Math.cos(orbit.yaw) * dx * factor;
-              orbit.goalTarget.z += Math.sin(orbit.yaw) * dx * factor;
-              orbit.goalTarget.y += dy * factor;
-            } else {
-              orbit.goalYaw -= dx * 0.0075;
-              orbit.goalPitch = Math.max(-1.15, Math.min(1.25, orbit.goalPitch + dy * 0.0065));
-            }
-            return;
-          }
-          const hit = findHitNode(e.clientX, e.clientY);
-          if (hit !== hoveredNodeId) {
-            onHoverNode(hit);
-          }
-        }}
-        onPointerUp={(e) => {
-          const ps = pointerStateRef.current;
-          ps.dragging = false;
-          if (!ps.moved) {
-            const hit = findHitNode(e.clientX, e.clientY);
-            if (hit) onSelectNode(hit);
-          }
-        }}
-        onPointerLeave={() => {
-          pointerStateRef.current.dragging = false;
-          pointerStateRef.current.panning = false;
-          pointerStateRef.current.moved = false;
-          if (hoveredNodeId !== null) onHoverNode(null);
-        }}
-        onPointerCancel={() => {
-          pointerStateRef.current.dragging = false;
-          pointerStateRef.current.panning = false;
-          pointerStateRef.current.moved = false;
-          if (hoveredNodeId !== null) onHoverNode(null);
-        }}
-      />
+    <div ref={containerRef} className="ontology-canvas-host" data-renderer="canvas25d">
+      <canvas ref={canvasRef} className="ontology-canvas-el" aria-hidden="true" />
     </div>
   );
 }

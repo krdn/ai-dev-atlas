@@ -139,6 +139,12 @@
   background: rgba(56, 189, 248, 0.16);
 }
 
+.onto-tool-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--onto-cyan);
+  color: #e0f2fe;
+}
+
 .onto-tool-btn:disabled {
   opacity: 0.68;
   cursor: not-allowed;
@@ -181,9 +187,38 @@
   color: #e0f2fe;
 }
 
+.ontology-explode-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  border-radius: 999px;
+  padding: 0.22rem 0.65rem;
+  min-width: 0;
+}
+
+.onto-explode-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #cbd5e1;
+  white-space: nowrap;
+}
+
+.onto-explode-label strong {
+  color: var(--onto-cyan);
+  font-family: var(--font-mono);
+}
+
+.onto-explode-slider {
+  width: 96px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
 .ontology-search-wrap {
-  flex: 1 1 210px;
-  max-width: 310px;
+  flex: 1 1 200px;
+  max-width: 280px;
   min-width: 0;
 }
 
@@ -325,6 +360,22 @@
   color: #fef08a;
 }
 
+.onto-telemetry-clear-btn {
+  pointer-events: auto;
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  color: #e0f2fe;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.52rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.onto-telemetry-clear-btn:hover {
+  background: rgba(56, 189, 248, 0.34);
+}
+
 .ontology-canvas-host {
   position: relative;
   flex: 1 1 auto;
@@ -345,7 +396,8 @@
   height: 100%;
 }
 
-/* Three.js 3D 투영 한글 오버레이 라벨 */
+/* Three.js 3D 직접 DOM 투영 오버레이 레이어 (React setState 0건) */
+.ontology-hud-layer,
 .ontology-hud-labels {
   position: absolute;
   inset: 0;
@@ -354,40 +406,88 @@
   z-index: 4;
 }
 
+.ontology-deck-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  translate: 0 -50%;
+  will-change: transform;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(5, 10, 20, 0.86);
+  color: #e2e8f0;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+
+.onto-deck-code {
+  font-family: var(--font-mono);
+  font-weight: 800;
+}
+
+.ontology-axis-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  translate: -50% 0;
+  will-change: transform;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  background: rgba(5, 12, 26, 0.88);
+  color: #bae6fd;
+  font-size: 0.67rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .ontology-hud-label {
   position: absolute;
   top: 0;
   left: 0;
-  pointer-events: auto;
+  translate: -50% -110%;
+  will-change: transform;
   display: inline-flex;
   align-items: center;
-  gap: 0.32rem;
+  gap: 0.3rem;
   padding: 0.14rem 0.48rem;
   border-radius: 6px;
   border: 1px solid rgba(148, 163, 184, 0.34);
-  background: rgba(6, 12, 26, 0.84);
+  background: rgba(6, 12, 26, 0.86);
   color: #f8fafc;
   font-size: 0.7rem;
   font-weight: 700;
   line-height: 1.25;
   white-space: nowrap;
-  box-shadow: 0 3px 10px rgba(2, 6, 23, 0.55);
+  box-shadow: 0 3px 10px rgba(2, 6, 23, 0.58);
 }
 
+.ontology-hud-label[data-tone='selected'],
 .ontology-hud-label.selected {
   border-color: #ffffff;
   background: rgba(15, 23, 42, 0.96);
-  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.48);
 }
 
+.ontology-hud-label[data-tone='blocked'],
 .ontology-hud-label.blocked {
   border-color: var(--onto-amber);
 }
 
+.ontology-hud-label[data-tone='impacted'],
 .ontology-hud-label.impacted {
   border-color: var(--onto-rose);
 }
 
+.ontology-hud-label[data-tone='path'],
 .ontology-hud-label.path {
   border-color: #fde047;
 }
@@ -397,6 +497,97 @@
   height: 6px;
   border-radius: 999px;
   flex-shrink: 0;
+}
+
+/* 활성 링크 중점 한글 관계 뱃지 */
+.ontology-relation-badge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  translate: -50% -50%;
+  will-change: transform;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.46rem;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.75);
+  background: rgba(4, 10, 22, 0.92);
+  color: #e0f2fe;
+  font-size: 0.67rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(2, 6, 23, 0.65);
+}
+
+/* 4D 시뮬레이션 3D 앵커 단계 콜아웃 핀 */
+.ontology-4d-callout {
+  position: absolute;
+  top: 0;
+  left: 0;
+  translate: -50% -115%;
+  will-change: transform;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.56rem;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.72);
+  z-index: 5;
+}
+
+.ontology-4d-callout[data-tone='origin'],
+.ontology-4d-callout[data-tone='impacted'] {
+  background: rgba(244, 63, 94, 0.94);
+  border: 1px solid #fecdd3;
+  color: #ffffff;
+}
+
+.ontology-4d-callout[data-tone='blocked'] {
+  background: rgba(245, 158, 11, 0.96);
+  border: 1px solid #fef3c7;
+  color: #0b1120;
+}
+
+.ontology-4d-callout[data-tone='recovered'] {
+  background: rgba(16, 185, 129, 0.94);
+  border: 1px solid #d1fae5;
+  color: #04120c;
+}
+
+.onto-mobile-scroll-hint {
+  display: none;
+  color: #94a3b8;
+  font-size: 0.7rem;
+}
+
+.onto-deck-overview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.onto-deck-overview-row {
+  display: flex;
+  align-items: center;
+  gap: 0.48rem;
+  background: rgba(5, 10, 20, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 7px;
+  padding: 0.32rem 0.55rem;
+  font-size: 0.78rem;
+}
+
+.onto-deck-overview-code {
+  font-family: var(--font-mono);
+  font-weight: 800;
+  min-width: 24px;
+}
+
+.onto-deck-overview-name {
+  color: #e2e8f0;
+  font-weight: 600;
 }
 
 .onto-canvas-footer {
@@ -1077,7 +1268,33 @@
   }
 
   .ontology-canvas-host {
-    min-height: 320px;
+    min-height: 310px;
+    touch-action: pan-y;
+  }
+
+  .ontology-hud-actions {
+    width: 100%;
+  }
+
+  .onto-tool-btn {
+    font-size: 0.73rem;
+    padding: 0.3rem 0.48rem;
+  }
+
+  .ontology-explode-control {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .onto-explode-slider {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 80px;
+  }
+
+  .onto-mobile-scroll-hint {
+    display: block;
+    width: 100%;
   }
 
   .onto-metrics-grid {

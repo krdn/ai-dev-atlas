@@ -9,25 +9,69 @@ import type {
   Vec3,
 } from '../../types/ontology';
 
-/** 아키텍처 5층 Y축 메타데이터 */
+/** 아키텍처 5층 Y축 유리 데크 메타데이터 (L5 최상단 ~ L1 최하단) */
 export const ONTOLOGY_LAYERS: ReadonlyArray<{
   id: OntologyLayerId;
+  code: 'L5' | 'L4' | 'L3' | 'L2' | 'L1';
   y: number;
   label: string;
   shortLabel: string;
   color: string;
 }> = [
-  { id: 'ai-collab', y: 6.4, label: 'AI · 협업 · 평가 계층', shortLabel: 'AI · 협업', color: '#a78bfa' },
-  { id: 'ui-user', y: 3.2, label: 'UI · 사용자 접점 계층', shortLabel: 'UI · 사용자', color: '#38bdf8' },
-  { id: 'app-runtime', y: 0.0, label: '앱 · 런타임 · API 계층', shortLabel: '앱 · API', color: '#22d3ee' },
-  { id: 'data-ledger', y: -3.2, label: '데이터 · 원장 무결성 계층', shortLabel: '데이터 · 원장', color: '#34d399' },
+  {
+    id: 'ai-collab',
+    code: 'L5',
+    y: 6.4,
+    label: 'L5 · AI · 협업 · 평가',
+    shortLabel: 'AI · 협업 · 평가',
+    color: '#a78bfa',
+  },
+  {
+    id: 'ui-user',
+    code: 'L4',
+    y: 3.2,
+    label: 'L4 · UI · 사용자 경험',
+    shortLabel: 'UI · 사용자 경험',
+    color: '#38bdf8',
+  },
+  {
+    id: 'app-runtime',
+    code: 'L3',
+    y: 0.0,
+    label: 'L3 · 앱 · API · 런타임',
+    shortLabel: '앱 · API · 런타임',
+    color: '#22d3ee',
+  },
+  {
+    id: 'data-ledger',
+    code: 'L2',
+    y: -3.2,
+    label: 'L2 · 데이터 · 원장',
+    shortLabel: '데이터 · 원장',
+    color: '#34d399',
+  },
   {
     id: 'infra-gate',
+    code: 'L1',
     y: -6.4,
-    label: '인프라 · 보안 · 하드 게이트 · 4평면',
-    shortLabel: '인프라 · 게이트',
+    label: 'L1 · 인프라 · 보안 게이트 · 4평면',
+    shortLabel: '인프라 · 게이트 · 4평면',
     color: '#f59e0b',
   },
+];
+
+/** 최하단 X축 생애주기 진행 레일 눈금 (좌→우 6단계 흐름) */
+export const LIFECYCLE_AXIS_TICKS: ReadonlyArray<{
+  step: number;
+  x: number;
+  label: string;
+}> = [
+  { step: 1, x: -12.0, label: '시작' },
+  { step: 2, x: -7.2, label: '설계' },
+  { step: 3, x: -2.4, label: '구현' },
+  { step: 4, x: 2.4, label: '테스트' },
+  { step: 5, x: 7.2, label: '배포' },
+  { step: 6, x: 12.0, label: '운영' },
 ];
 
 /** Object Type 5종 메타데이터 */
@@ -39,31 +83,31 @@ export const ONTOLOGY_OBJECT_META: Record<
     label: 'AI Dev Atlas 역 (17)',
     shortLabel: '학습 역',
     color: '#38bdf8',
-    shapeLabel: '정이십면체',
+    shapeLabel: '받침대·유리 코어·궤도 링',
   },
   case_area: {
     label: 'gon-stock03 실전 영역 (9)',
     shortLabel: '실전 영역',
     color: '#34d399',
-    shapeLabel: '다이아몬드',
+    shapeLabel: '역할별 아키텍처 3D 모듈',
   },
   safety_gate: {
     label: '하드 게이트 (4)',
     shortLabel: '하드 게이트',
     color: '#f59e0b',
-    shapeLabel: '방어 링 팔면체',
+    shapeLabel: '육각 장갑 모놀리스·방어막 돔',
   },
   plane: {
     label: '4평면 물리 격리 (4)',
     shortLabel: '격리 평면',
     color: '#fb7185',
-    shapeLabel: '글래스 프레임',
+    shapeLabel: '유리 격리 패드·4코너 파일런',
   },
   technology: {
     label: '하위 기술 위성 (352)',
     shortLabel: '기술 위성',
     color: '#a78bfa',
-    shapeLabel: '궤도 구체',
+    shapeLabel: '다면체 궤도 위성',
   },
 };
 
@@ -256,6 +300,44 @@ const SAFETY_GATE_NODES: OntologyNode[] = [
 ];
 
 /**
+ * 기본(미선택) 화면에서 97개 선 엉킴 없이 전체 구조가 3초 안에 읽히도록
+ * 생애주기 주축 + 핵심 수직 실전 구현 + 4대 하드 게이트 방어 + 4평면 격리 척추 26개 링크를 지정한다.
+ */
+const BACKBONE_LINK_KEYS: ReadonlySet<string> = new Set([
+  // 1. 생애주기 학습 주축 (11)
+  'ai-fundamentals__depends_on__discovery-planning',
+  'discovery-planning__depends_on__architecture-design',
+  'architecture-design__depends_on__frontend',
+  'architecture-design__depends_on__backend',
+  'backend__depends_on__data-storage',
+  'backend__depends_on__testing-qa',
+  'testing-qa__depends_on__cicd',
+  'cicd__depends_on__deployment',
+  'deployment__depends_on__operations-observability',
+  'operations-observability__depends_on__incident-recovery',
+  'agents-orchestration__depends_on__ai-product',
+  // 2. 실전 사례 진행 주축 (4)
+  'case:planning-docs__depends_on__case:backend-runtime',
+  'case:backend-runtime__depends_on__case:storage-ledger',
+  'case:backend-runtime__depends_on__case:external-api-security',
+  'case:testing-ci__depends_on__case:deploy-ops',
+  // 3. 핵심 수직 실전 구현 (3)
+  'frontend__implements__case:frontend-ui',
+  'backend__implements__case:backend-runtime',
+  'data-storage__implements__case:storage-ledger',
+  // 4. 4대 하드 게이트 핵심 방어 (4)
+  'case:storage-ledger__guarded_by__gate-sqlite-single-writer',
+  'case:external-api-security__guarded_by__gate-kis-lease',
+  'case:external-api-security__guarded_by__gate-secret-in-memory',
+  'case:deploy-ops__guarded_by__gate-plane-l-lock',
+  // 5. 4평면 물리 격리 척추 (4)
+  'plane:R__isolates__plane:A',
+  'plane:A__isolates__plane:P',
+  'plane:P__isolates__plane:L',
+  'gate-plane-l-lock__isolates__plane:L',
+]);
+
+/**
  * ATLAS_DATA 단일 진실 공급원에서 핵심 Palantir 온톨로지 그래프(34 Object)를 결정론적으로 파생한다.
  */
 export function buildCoreOntologyGraph(): OntologyGraph {
@@ -281,6 +363,7 @@ export function buildCoreOntologyGraph(): OntologyGraph {
       type,
       label,
       phase,
+      isBackbone: BACKBONE_LINK_KEYS.has(key),
     });
   };
 
