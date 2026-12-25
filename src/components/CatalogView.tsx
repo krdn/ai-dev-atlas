@@ -17,6 +17,7 @@ interface CatalogViewProps {
   highlightedTechId?: string | null;
   onJumpToTech: (stationId: string, techId: string) => void;
   onOpenCaseArea: (caseId: string, areaId: string) => void;
+  onOpenOntology: (nodeId: string) => void;
 }
 
 export function CatalogView({
@@ -25,6 +26,7 @@ export function CatalogView({
   highlightedTechId = null,
   onJumpToTech,
   onOpenCaseArea,
+  onOpenOntology,
 }: CatalogViewProps) {
   const [kindFilter, setKindFilter] = useState<TechKind | 'all'>('all');
   const [stationFilter, setStationFilter] = useState<string>('all');
@@ -167,6 +169,14 @@ export function CatalogView({
                       실전 사례: {primaryCase.caseStudy.id}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="ontology-jump-pill"
+                    title={`${tech.name} 기술을 3D/4D 온톨로지 위성으로 보기`}
+                    onClick={() => onOpenOntology(`tech:${tech.id}`)}
+                  >
+                    3D/4D 온톨로지에서 보기
+                  </button>
                   {tech.stationIds.map((stationId) => {
                     const station = STATION_BY_ID.get(stationId);
                     if (!station) return null;

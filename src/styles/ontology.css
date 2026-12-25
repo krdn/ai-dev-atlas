@@ -1,0 +1,1103 @@
+/* ==========================================================================
+   Palantir 3-Layer 3D/4D Ontology Dark Tactical HUD Workbench
+   ========================================================================== */
+
+.ontology-workbench {
+  --onto-bg: #050a14;
+  --onto-surface: #0b1324;
+  --onto-surface-2: #101b33;
+  --onto-border: rgba(148, 163, 184, 0.22);
+  --onto-border-strong: rgba(56, 189, 248, 0.45);
+  --onto-ink: #f1f5f9;
+  --onto-ink-muted: #94a3b8;
+  --onto-cyan: #38bdf8;
+  --onto-emerald: #34d399;
+  --onto-amber: #f59e0b;
+  --onto-rose: #fb7185;
+  --onto-violet: #a78bfa;
+
+  background: linear-gradient(180deg, #060d1b 0%, #050a14 100%);
+  color: var(--onto-ink);
+  border: 1px solid var(--onto-border);
+  border-radius: var(--radius-lg);
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  box-shadow: 0 18px 42px rgba(2, 6, 23, 0.34);
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.ontology-workbench.fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  border-radius: 0;
+  border: none;
+  padding: 0.9rem;
+  overflow-y: auto;
+}
+
+.ontology-workbench :focus-visible {
+  outline: 2px solid var(--onto-cyan);
+  outline-offset: 2px;
+}
+
+/* 상단 HUD 툴바 */
+.ontology-hud-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  background: rgba(11, 19, 36, 0.88);
+  border: 1px solid var(--onto-border);
+  border-radius: var(--radius-md);
+  padding: 0.7rem 0.85rem;
+}
+
+.ontology-hud-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.ontology-brand-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.ontology-eyebrow {
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--onto-cyan);
+  font-family: var(--font-mono);
+}
+
+.ontology-heading {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.25;
+}
+
+.ontology-mode-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  background: rgba(5, 10, 20, 0.75);
+  border: 1px solid var(--onto-border);
+  border-radius: 9px;
+  padding: 0.2rem;
+}
+
+.onto-mode-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--onto-ink-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.34rem 0.68rem;
+  border-radius: 7px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.onto-mode-btn:hover {
+  color: #f8fafc;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.onto-mode-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.6);
+  color: #e0f2fe;
+}
+
+.ontology-hud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.onto-tool-btn {
+  background: rgba(16, 27, 51, 0.92);
+  border: 1px solid var(--onto-border);
+  color: var(--onto-ink);
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 0.35rem 0.62rem;
+  border-radius: 7px;
+}
+
+.onto-tool-btn:hover:not(:disabled) {
+  border-color: var(--onto-cyan);
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.onto-tool-btn:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.ontology-sub-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  padding-top: 0.5rem;
+}
+
+.ontology-preset-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.onto-preset-btn {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+  font-size: 0.77rem;
+  font-weight: 600;
+  padding: 0.28rem 0.56rem;
+  border-radius: 999px;
+}
+
+.onto-preset-btn:hover {
+  border-color: var(--onto-cyan);
+  color: #ffffff;
+}
+
+.onto-preset-btn.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: var(--onto-cyan);
+  color: #e0f2fe;
+}
+
+.ontology-search-wrap {
+  flex: 1 1 210px;
+  max-width: 310px;
+  min-width: 0;
+}
+
+.onto-search-input {
+  width: 100%;
+  background: rgba(5, 10, 20, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 8px;
+  padding: 0.34rem 0.62rem;
+  font-size: 0.82rem;
+  color: #f8fafc;
+}
+
+.onto-search-input::placeholder {
+  color: #64748b;
+}
+
+/* 필터 드로어 */
+.ontology-filter-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.ontology-filter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.onto-filter-label {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--onto-ink-muted);
+  min-width: 112px;
+}
+
+.onto-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.onto-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.34rem;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+  font-size: 0.76rem;
+  font-weight: 600;
+  padding: 0.22rem 0.55rem;
+  border-radius: 999px;
+}
+
+.onto-filter-chip.active {
+  background: rgba(30, 41, 59, 0.95);
+  border-color: rgba(148, 163, 184, 0.52);
+  color: #f8fafc;
+}
+
+.onto-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.onto-notice-bar {
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 0.8rem;
+  padding: 0.4rem 0.65rem;
+  border-radius: 7px;
+}
+
+/* 메인 스테이지: 3D 캔버스 + 우측 Object Explorer */
+.ontology-stage-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  gap: 0.75rem;
+  align-items: stretch;
+}
+
+.ontology-viewport-card {
+  position: relative;
+  background: #050a14;
+  border: 1px solid var(--onto-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  min-height: 540px;
+  overflow: hidden;
+}
+
+.ontology-workbench.fullscreen .ontology-viewport-card {
+  min-height: 62vh;
+}
+
+.onto-telemetry-bar {
+  position: absolute;
+  top: 0.55rem;
+  left: 0.6rem;
+  right: 0.6rem;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+
+.onto-telemetry-pill {
+  background: rgba(6, 12, 26, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  padding: 0.18rem 0.52rem;
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+}
+
+.onto-telemetry-pill strong {
+  color: #f8fafc;
+}
+
+.onto-telemetry-pill.satellite {
+  border-color: rgba(167, 139, 250, 0.55);
+  color: #ddd6fe;
+}
+
+.onto-telemetry-pill.path {
+  border-color: rgba(253, 224, 71, 0.6);
+  color: #fef08a;
+}
+
+.ontology-canvas-host {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 495px;
+  width: 100%;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+
+.ontology-canvas-host:active {
+  cursor: grabbing;
+}
+
+.ontology-canvas-el {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Three.js 3D 투영 한글 오버레이 라벨 */
+.ontology-hud-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.ontology-hud-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.14rem 0.48rem;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  background: rgba(6, 12, 26, 0.84);
+  color: #f8fafc;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px rgba(2, 6, 23, 0.55);
+}
+
+.ontology-hud-label.selected {
+  border-color: #ffffff;
+  background: rgba(15, 23, 42, 0.96);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45);
+}
+
+.ontology-hud-label.blocked {
+  border-color: var(--onto-amber);
+}
+
+.ontology-hud-label.impacted {
+  border-color: var(--onto-rose);
+}
+
+.ontology-hud-label.path {
+  border-color: #fde047;
+}
+
+.ontology-hud-label-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.onto-canvas-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  padding: 0.45rem 0.65rem;
+  background: rgba(7, 14, 29, 0.94);
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 0.74rem;
+}
+
+.onto-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.onto-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  color: #cbd5e1;
+}
+
+.onto-controls-hint {
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+/* 우측 Palantir Object Explorer 인스펙터 */
+.ontology-inspector {
+  background: var(--onto-surface);
+  border: 1px solid var(--onto-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-height: 610px;
+  overflow: hidden;
+}
+
+.onto-inspector-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-bottom: 1px solid var(--onto-border);
+  background: rgba(5, 10, 20, 0.65);
+}
+
+.onto-insp-tab {
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--onto-ink-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.55rem 0.35rem;
+  text-align: center;
+}
+
+.onto-insp-tab:hover {
+  color: #f8fafc;
+}
+
+.onto-insp-tab.active {
+  color: var(--onto-cyan);
+  border-bottom-color: var(--onto-cyan);
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.onto-inspector-body {
+  padding: 0.8rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.68rem;
+}
+
+.onto-insp-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.32rem;
+}
+
+.onto-type-badge {
+  font-size: 0.72rem;
+  font-weight: 800;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid;
+  background: rgba(15, 23, 42, 0.8);
+}
+
+.onto-meta-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.8);
+  color: #cbd5e1;
+}
+
+.onto-insp-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: #f8fafc;
+  line-height: 1.3;
+}
+
+.onto-insp-sub {
+  margin: -0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--onto-cyan);
+  font-family: var(--font-mono);
+}
+
+.onto-insp-summary {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #cbd5e1;
+  line-height: 1.52;
+}
+
+.onto-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+
+.onto-metric-box {
+  background: rgba(5, 10, 20, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 8px;
+  padding: 0.42rem 0.48rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+  min-width: 0;
+}
+
+.onto-metric-label {
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.onto-metric-val {
+  font-size: 0.8rem;
+  color: #f8fafc;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.onto-action-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.onto-cta-blast {
+  width: 100%;
+  background: linear-gradient(90deg, rgba(244, 63, 94, 0.28), rgba(245, 158, 11, 0.24));
+  border: 1px solid rgba(251, 113, 133, 0.65);
+  color: #fff1f2;
+  font-size: 0.83rem;
+  font-weight: 800;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  text-align: center;
+}
+
+.onto-cta-blast:hover {
+  background: linear-gradient(90deg, rgba(244, 63, 94, 0.42), rgba(245, 158, 11, 0.34));
+}
+
+.onto-cta-sat {
+  width: 100%;
+  background: rgba(167, 139, 250, 0.16);
+  border: 1px solid rgba(167, 139, 250, 0.55);
+  color: #ede9fe;
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.46rem 0.7rem;
+  border-radius: 8px;
+}
+
+.onto-cta-sat.active {
+  background: rgba(167, 139, 250, 0.32);
+  border-color: #c4b5fd;
+}
+
+.onto-cta-secondary {
+  width: 100%;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 0.42rem 0.65rem;
+  border-radius: 8px;
+}
+
+.onto-cta-secondary:hover {
+  border-color: var(--onto-cyan);
+}
+
+.onto-sec-title {
+  margin: 0 0 0.36rem;
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.02em;
+}
+
+.onto-jump-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.onto-jump-btn {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #bae6fd;
+  font-size: 0.77rem;
+  font-weight: 700;
+  padding: 0.3rem 0.56rem;
+  border-radius: 7px;
+}
+
+.onto-jump-btn:hover {
+  background: rgba(56, 189, 248, 0.26);
+  color: #ffffff;
+}
+
+.onto-conn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.onto-conn-item {
+  width: 100%;
+  text-align: left;
+  background: rgba(5, 10, 20, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 7px;
+  padding: 0.38rem 0.52rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.onto-conn-item:hover {
+  border-color: var(--onto-cyan);
+  background: rgba(15, 23, 42, 0.92);
+}
+
+.onto-conn-type {
+  font-size: 0.7rem;
+  font-weight: 800;
+}
+
+.onto-conn-peer {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.onto-conn-note {
+  font-size: 0.73rem;
+  color: #94a3b8;
+}
+
+/* 최단 경로 탭 */
+.onto-path-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.onto-chip-btn {
+  background: rgba(30, 41, 59, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #e2e8f0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.24rem 0.52rem;
+  border-radius: 999px;
+}
+
+.onto-chip-btn:hover {
+  border-color: var(--onto-cyan);
+}
+
+.onto-path-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.onto-field-label {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.onto-select {
+  width: 100%;
+  max-width: 100%;
+  background: rgba(5, 10, 20, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  color: #f8fafc;
+  border-radius: 7px;
+  padding: 0.4rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.onto-path-btn-row {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+
+.onto-path-result {
+  background: rgba(5, 10, 20, 0.76);
+  border: 1px solid rgba(253, 224, 71, 0.35);
+  border-radius: 8px;
+  padding: 0.6rem;
+}
+
+.onto-path-summary-head {
+  font-size: 0.82rem;
+  color: #fef08a;
+  margin-bottom: 0.45rem;
+}
+
+.onto-path-steps {
+  margin: 0;
+  padding-left: 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.onto-path-step-item {
+  font-size: 0.78rem;
+}
+
+.onto-path-step-nodes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.onto-inline-node-btn {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  color: #f8fafc;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 0.14rem 0.4rem;
+  border-radius: 5px;
+}
+
+.onto-path-rel {
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.onto-path-step-desc {
+  color: #94a3b8;
+  font-size: 0.74rem;
+  margin-top: 0.12rem;
+}
+
+/* 키보드 전용 객체 목록 탭 */
+.onto-kb-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.onto-kb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.onto-kb-item {
+  display: flex;
+  gap: 0.3rem;
+  align-items: stretch;
+}
+
+.onto-kb-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  text-align: left;
+  background: rgba(5, 10, 20, 0.74);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+  border-radius: 7px;
+  padding: 0.36rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.onto-kb-select.active {
+  border-color: var(--onto-cyan);
+  background: rgba(56, 189, 248, 0.16);
+  color: #ffffff;
+}
+
+.onto-kb-mini-btn {
+  flex-shrink: 0;
+  background: rgba(244, 63, 94, 0.18);
+  border: 1px solid rgba(251, 113, 133, 0.45);
+  color: #fecdd3;
+  font-size: 0.73rem;
+  font-weight: 700;
+  padding: 0.25rem 0.48rem;
+  border-radius: 7px;
+}
+
+/* 하단 4D 시간축 재생 바 */
+.ontology-timeline-bar {
+  background: rgba(11, 19, 36, 0.92);
+  border: 1px solid var(--onto-border);
+  border-radius: var(--radius-md);
+  padding: 0.72rem 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.onto-scenario-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.onto-scenario-btn {
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(251, 113, 133, 0.32);
+  color: #cbd5e1;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.3rem 0.62rem;
+  border-radius: 8px;
+}
+
+.onto-scenario-btn.active {
+  background: rgba(244, 63, 94, 0.25);
+  border-color: #fb7185;
+  color: #fff1f2;
+}
+
+.onto-narrative-banner {
+  background: rgba(5, 10, 20, 0.82);
+  border-left: 3px solid var(--onto-cyan);
+  border-radius: 6px;
+  padding: 0.48rem 0.7rem;
+}
+
+.onto-narrative-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.onto-time-badge {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #050a14;
+  background: var(--onto-cyan);
+  padding: 0.1rem 0.45rem;
+  border-radius: 5px;
+}
+
+.onto-narrative-title {
+  font-size: 0.88rem;
+  color: #f8fafc;
+}
+
+.onto-narrative-desc {
+  margin: 0.24rem 0 0;
+  font-size: 0.82rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+.onto-playback-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.onto-transport-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.onto-play-btn {
+  background: var(--onto-cyan);
+  border: 1px solid #7dd3fc;
+  color: #04101f;
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 0.35rem 0.72rem;
+  border-radius: 7px;
+}
+
+.onto-play-btn.playing {
+  background: var(--onto-amber);
+  border-color: #fcd34d;
+}
+
+.onto-step-btn,
+.onto-speed-btn {
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  color: #e2e8f0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 0.32rem 0.52rem;
+  border-radius: 7px;
+}
+
+.onto-speed-group {
+  display: inline-flex;
+  gap: 0.2rem;
+}
+
+.onto-speed-btn.active {
+  background: rgba(56, 189, 248, 0.24);
+  border-color: var(--onto-cyan);
+  color: #e0f2fe;
+}
+
+.onto-slider-wrap {
+  flex: 1 1 200px;
+  min-width: 140px;
+  display: flex;
+  align-items: center;
+}
+
+.onto-time-slider {
+  width: 100%;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.onto-milestones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.35rem;
+}
+
+.onto-milestone-chip {
+  text-align: left;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 7px;
+  padding: 0.32rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.08rem;
+  color: #94a3b8;
+  font-size: 0.7rem;
+}
+
+.onto-milestone-chip strong {
+  color: #e2e8f0;
+  font-size: 0.76rem;
+}
+
+.onto-milestone-chip.active {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: var(--onto-cyan);
+  color: #bae6fd;
+}
+
+.onto-milestone-chip.active strong {
+  color: #ffffff;
+}
+
+/* 기존 뷰 내 온톨로지 진입 버튼 */
+.case-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+}
+
+.ontology-jump-pill {
+  border: 1px solid #0284c7;
+  background: #0c162b;
+  color: #e0f2fe;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ontology-jump-pill:hover {
+  background: #132544;
+  border-color: #38bdf8;
+}
+
+/* 반응형 (태블릿 ~ 모바일 320px 가로 넘침 0px 보장) */
+@media (max-width: 1080px) {
+  .ontology-stage-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ontology-viewport-card {
+    min-height: 440px;
+  }
+
+  .ontology-canvas-host {
+    min-height: 390px;
+  }
+
+  .ontology-inspector {
+    max-height: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .ontology-workbench {
+    padding: 0.55rem;
+    gap: 0.55rem;
+  }
+
+  .ontology-hud-bar,
+  .ontology-timeline-bar {
+    padding: 0.55rem;
+  }
+
+  .ontology-heading {
+    font-size: 0.96rem;
+  }
+
+  .ontology-mode-switch {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .onto-mode-btn {
+    padding: 0.32rem 0.25rem;
+    font-size: 0.74rem;
+    text-align: center;
+  }
+
+  .ontology-search-wrap {
+    max-width: none;
+    flex-basis: 100%;
+  }
+
+  .ontology-viewport-card {
+    min-height: 360px;
+  }
+
+  .ontology-canvas-host {
+    min-height: 320px;
+  }
+
+  .onto-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .onto-milestones {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .onto-controls-hint {
+    display: none;
+  }
+
+  .case-entry-actions {
+    width: 100%;
+  }
+
+  .case-entry-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

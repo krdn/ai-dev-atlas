@@ -9,6 +9,7 @@ interface CaseStudiesViewProps {
   onSelectArea: (areaId: string | undefined) => void;
   onSelectStation: (stationId: string) => void;
   onSelectTech: (techId: string) => void;
+  onOpenOntology: (nodeId: string) => void;
 }
 
 /** 클립보드 API 우선 복사 + 미지원·제한 환경 textarea fallback */
@@ -47,6 +48,7 @@ export function CaseStudiesView({
   onSelectArea,
   onSelectStation,
   onSelectTech,
+  onOpenOntology,
 }: CaseStudiesViewProps) {
   const [expandedAreaIds, setExpandedAreaIds] = useState<string[]>(() =>
     activeAreaId ? [activeAreaId] : [],
@@ -259,7 +261,16 @@ export function CaseStudiesView({
 
       {/* 현재 서비스·운영 구조 & 정직한 검증 사례 */}
       <div className="panel case-arch-panel">
-        <h3 className="case-section-title">현재 서비스 · 4평면 물리 분리 · 2단계 Docker 24/7 운영 구조</h3>
+        <div className="section-head-row">
+          <h3 className="case-section-title">현재 서비스 · 4평면 물리 분리 · 2단계 Docker 24/7 운영 구조</h3>
+          <button
+            type="button"
+            className="ontology-jump-pill"
+            onClick={() => onOpenOntology('plane:P')}
+          >
+            3D/4D 온톨로지에서 4평면 보기 →
+          </button>
+        </div>
         <p className="body-lead">{caseStudy.liveStatus.summary}</p>
 
         <div className="case-planes-grid" aria-label="4평면 물리 분리 구조">
@@ -366,15 +377,24 @@ export function CaseStudiesView({
                   </div>
                   <h4 className="case-area-title">{area.title}</h4>
                 </div>
-                <button
-                  type="button"
-                  className={`btn btn-sm${isExpanded ? '' : ' btn-primary'}`}
-                  aria-expanded={isExpanded}
-                  aria-controls={detailId}
-                  onClick={() => handleToggleArea(area.id)}
-                >
-                  {isExpanded ? '심화 접기 ▲' : '아키텍처·대안 비교·실전 교훈 펼치기 ▼'}
-                </button>
+                <div className="case-entry-actions">
+                  <button
+                    type="button"
+                    className="ontology-jump-pill"
+                    onClick={() => onOpenOntology(`case:${area.id}`)}
+                  >
+                    3D/4D 온톨로지에서 보기
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm${isExpanded ? '' : ' btn-primary'}`}
+                    aria-expanded={isExpanded}
+                    aria-controls={detailId}
+                    onClick={() => handleToggleArea(area.id)}
+                  >
+                    {isExpanded ? '심화 접기 ▲' : '아키텍처·대안 비교·실전 교훈 펼치기 ▼'}
+                  </button>
+                </div>
               </div>
 
               {/* 입문자용 상단 요약 (기본 노출) */}

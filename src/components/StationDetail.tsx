@@ -23,6 +23,7 @@ interface StationDetailProps {
   onAnswerPractice: (stationId: string, optionId: string, isCorrect: boolean) => void;
   onSelectStation: (stationId: string, techId?: string | null) => void;
   onOpenCaseArea: (caseId: string, areaId: string) => void;
+  onOpenOntology: (nodeId: string) => void;
 }
 
 /** 문자열 안의 `inline code`를 깔끔한 <code> 요소로 렌더링 */
@@ -50,6 +51,7 @@ export function StationDetail({
   onAnswerPractice,
   onSelectStation,
   onOpenCaseArea,
+  onOpenOntology,
 }: StationDetailProps) {
   const [showAllTechs, setShowAllTechs] = useState(false);
   const relatedCaseAreas = getCaseStudyAreasByStation(station.id);
@@ -127,13 +129,22 @@ export function StationDetail({
             <h2 className="detail-title">{station.name}</h2>
             <div className="detail-en">{station.englishName}</div>
           </div>
-          <button
-            type="button"
-            className={`btn btn-sm${isCompleted ? '' : ' btn-primary'}`}
-            onClick={() => onToggleComplete(station.id)}
-          >
-            {isCompleted ? '완료 해제' : '완료 표시'}
-          </button>
+          <div className="case-entry-actions">
+            <button
+              type="button"
+              className="ontology-jump-pill"
+              onClick={() => onOpenOntology(station.id)}
+            >
+              3D/4D 온톨로지에서 보기
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm${isCompleted ? '' : ' btn-primary'}`}
+              onClick={() => onToggleComplete(station.id)}
+            >
+              {isCompleted ? '완료 해제' : '완료 표시'}
+            </button>
+          </div>
         </div>
       </div>
 

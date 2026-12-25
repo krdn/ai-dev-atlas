@@ -256,6 +256,67 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     expect(saveCaseChecklist('gon-stock03', ['kit-start-goal'], throwingStorage)).toBe(false);
   });
 
+  it('온톨로지 3D/4D URL 화이트리스트 파싱·t 클램프·위성 노드 딥링크 및 file:// 공유가 안전하게 동작한다', () => {
+    const ontoState = {
+      goalId: 'goal-first-web-service',
+      stationId: 'ai-fundamentals',
+      tier: 'all' as const,
+      query: '',
+      view: 'ontology' as const,
+      techId: null,
+      ontologyNodeId: 'gate-sqlite-single-writer',
+      ontologyMode: 'kinetic' as const,
+      ontologyScenarioId: 'sqlite-sigbus',
+      ontologyT: 62,
+    };
+
+    const qs = serializeUrlState(ontoState);
+    expect(qs).toContain('view=ontology');
+    expect(qs).toContain('node=gate-sqlite-single-writer');
+    expect(qs).toContain('mode=kinetic');
+    expect(qs).toContain('scenario=sqlite-sigbus');
+    expect(qs).toContain('t=62');
+    expect(parseUrlState(qs)).toEqual(ontoState);
+
+    // 위성 기술 딥링크(tech:sqlite) 및 t 범위 클램프(음수→0, 초과→100)
+    const clampedHigh = parseUrlState('?view=ontology&node=tech:sqlite&mode=blast&t=240');
+    expect(clampedHigh.view).toBe('ontology');
+    expect(clampedHigh.ontologyNodeId).toBe('tech:sqlite');
+    expect(clampedHigh.ontologyMode).toBe('blast');
+    expect(clampedHigh.ontologyT).toBe(100);
+
+    const clampedLow = parseUrlState('?view=ontology&mode=evolution&t=-15');
+    expect(clampedLow.ontologyT).toBe(0);
+
+    // 화이트리스트에 없는 node/mode/scenario/t는 안전하게 무시
+    const invalidOnto = parseUrlState(
+      '?view=ontology&node=../../etc/passwd&mode=hack&scenario=evil&t=NaN',
+    );
+    expect(invalidOnto.view).toBe('ontology');
+    expect(invalidOnto.ontologyNodeId).toBeUndefined();
+    expect(invalidOnto.ontologyMode).toBeUndefined();
+    expect(invalidOnto.ontologyScenarioId).toBeUndefined();
+    expect(invalidOnto.ontologyT).toBeUndefined();
+
+    // file:// 해시 공유 시 사적 로컬 경로 미노출 및 복원 검증
+    const mockLocalPath = `/${['ho', 'me'].join('')}/example-user/preview.html`;
+    const fileShare = buildSafeShareLink(ontoState, {
+      protocol: 'file:',
+      origin: 'null',
+      pathname: mockLocalPath,
+    });
+    expect(fileShare.isLocalFile).toBe(true);
+    expect(fileShare.shareText).toBe(qs);
+    expect(fileShare.shareText).not.toContain('example-user');
+    expect(
+      readStateFromLocation({
+        protocol: 'file:',
+        search: '',
+        hash: `#${qs.slice(1)}`,
+      }),
+    ).toEqual(ontoState);
+  });
+
   it('공개 배포용 index.html 메타·인라인 파비콘·public/CNAME·deploy-pages.yml 보안 제약이 정합성을 유지한다', () => {
     const repoRoot = path.resolve(__dirname, '..');
     const indexHtml = fs.readFileSync(path.join(repoRoot, 'index.html'), 'utf8');

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CaseStudiesView } from './components/CaseStudiesView';
 import { CatalogView } from './components/CatalogView';
+import { OntologyWorkbenchView } from './components/OntologyWorkbenchView';
 import { SourcesView } from './components/SourcesView';
 import { StagesView } from './components/StagesView';
 import { StationDetail } from './components/StationDetail';
@@ -18,6 +19,7 @@ import {
   TIER_META,
 } from './data';
 import type { ImportanceTier } from './types/atlas';
+import type { Ontology4DMode } from './types/ontology';
 import {
   type AtlasProgressState,
   createEmptyProgress,
@@ -158,6 +160,10 @@ export function App() {
       techId: null,
       caseId: undefined,
       caseAreaId: undefined,
+      ontologyNodeId: undefined,
+      ontologyMode: undefined,
+      ontologyScenarioId: undefined,
+      ontologyT: undefined,
     });
   };
 
@@ -169,6 +175,10 @@ export function App() {
       view: 'map',
       caseId: undefined,
       caseAreaId: undefined,
+      ontologyNodeId: undefined,
+      ontologyMode: undefined,
+      ontologyScenarioId: undefined,
+      ontologyT: undefined,
     });
   };
 
@@ -181,6 +191,10 @@ export function App() {
       tier: 'all',
       caseId: undefined,
       caseAreaId: undefined,
+      ontologyNodeId: undefined,
+      ontologyMode: undefined,
+      ontologyScenarioId: undefined,
+      ontologyT: undefined,
     });
   };
 
@@ -193,11 +207,58 @@ export function App() {
       techId: null,
       caseId: targetCase.id,
       caseAreaId: validArea,
+      ontologyNodeId: undefined,
+      ontologyMode: undefined,
+      ontologyScenarioId: undefined,
+      ontologyT: undefined,
     });
     if (!validArea && typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'auto' });
     }
   };
+
+  const handleOpenOntology = (
+    nodeId?: string,
+    mode?: Ontology4DMode,
+    scenarioId?: string,
+    t?: number,
+  ) => {
+    updateUrlState({
+      view: 'ontology',
+      caseId: undefined,
+      caseAreaId: undefined,
+      ontologyNodeId: nodeId,
+      ontologyMode: mode ?? 'evolution',
+      ontologyScenarioId: scenarioId,
+      ontologyT: t,
+    });
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  };
+
+  const handleSyncOntologyUrl = useCallback(
+    (patch: {
+      ontologyNodeId?: string;
+      ontologyMode?: Ontology4DMode;
+      ontologyScenarioId?: string;
+      ontologyT?: number;
+    }) => {
+      setUrlState((prev) => {
+        if (prev.view !== 'ontology') return prev;
+        if (
+          prev.ontologyNodeId === patch.ontologyNodeId &&
+          prev.ontologyMode === patch.ontologyMode &&
+          prev.ontologyScenarioId === patch.ontologyScenarioId &&
+          prev.ontologyT === patch.ontologyT
+        ) {
+          return prev;
+        }
+        return { ...prev, ...patch };
+      });
+    },
+    [],
+  );
 
   const handleStartTodayTask = () => {
     const nextUnfinished =
@@ -296,6 +357,7 @@ export function App() {
                 { id: 'stages', label: '12단계·우선순위' },
                 { id: 'catalog', label: `기술 사전 (${ATLAS_DATA.technologies.length})` },
                 { id: 'case-study', label: '실전 사례' },
+                { id: 'ontology', label: '온톨로지 3D/4D' },
                 { id: 'sources', label: `출처·갱신 (${ATLAS_DATA.sources.length})` },
               ] as Array<{ id: AtlasViewMode; label: string }>
             ).map((tab) => (
@@ -307,7 +369,17 @@ export function App() {
                 onClick={() =>
                   tab.id === 'case-study'
                     ? handleOpenCaseStudy(urlState.caseId ?? CASE_STUDIES[0]!.id)
-                    : updateUrlState({ view: tab.id, caseId: undefined, caseAreaId: undefined })
+                    : tab.id === 'ontology'
+                      ? handleOpenOntology(urlState.ontologyNodeId, urlState.ontologyMode, urlState.ontologyScenarioId, urlState.ontologyT)
+                      : updateUrlState({
+                          view: tab.id,
+                          caseId: undefined,
+                          caseAreaId: undefined,
+                          ontologyNodeId: undefined,
+                          ontologyMode: undefined,
+                          ontologyScenarioId: undefined,
+                          ontologyT: undefined,
+                        })
                 }
               >
                 {tab.label}
@@ -378,8 +450,8 @@ export function App() {
         {storageNotice && <div className="storage-warn">{storageNotice}</div>}
       </div>
 
-      {/* 슬림한 목표 선택 + 중요도 필터 스트립 (실전 사례 전용 뷰에서는 상단 스냅샷을 첫 화면에 바로 노출) */}
-      {urlState.view !== 'case-study' && (
+      {/* 슬림한 목표 선택 + 중요도 필터 스트립 (실전 사례·온톨로지 전용 뷰에서는 첫 화면 집중도를 위해 숨김) */}
+      {urlState.view !== 'case-study' && urlState.view !== 'ontology' && (
         <section className="goal-strip" aria-label="목표 및 중요도 선택">
           <div className="goal-pills" role="group" aria-label="무엇을 하려나요?">
             {GOAL_PATHS.map((goal) => {
@@ -477,18 +549,27 @@ export function App() {
       <main id="main-content" tabIndex={-1}>
         {urlState.view === 'map' && (
           <>
-            <aside className="case-entry-banner" aria-label="실전 프로젝트 적용 사례 안내">
+            <aside className="case-entry-banner" aria-label="실전 프로젝트 적용 사례 및 3D/4D 온톨로지 안내">
               <p className="case-entry-text">
                 <span className="badge badge-principle">실전 적용 사례</span>
                 <span>gon-stock03은 9개 영역에서 어떤 기술을 왜 골랐을까?</span>
               </p>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={() => handleOpenCaseStudy(CASE_STUDIES[0]!.id)}
-              >
-                실전 사례·적용 키트 보기
-              </button>
+              <div className="case-entry-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => handleOpenCaseStudy(CASE_STUDIES[0]!.id)}
+                >
+                  실전 사례·적용 키트 보기
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => handleOpenOntology(selectedStation.id)}
+                >
+                  온톨로지 3D/4D 열기
+                </button>
+              </div>
             </aside>
             <div className="main-workspace">
               <TransitMap
@@ -512,6 +593,7 @@ export function App() {
                 onAnswerPractice={handleAnswerPractice}
                 onSelectStation={handleSelectStation}
                 onOpenCaseArea={handleOpenCaseStudy}
+                onOpenOntology={(nodeId) => handleOpenOntology(nodeId)}
               />
             </div>
           </>
@@ -531,6 +613,7 @@ export function App() {
             highlightedTechId={urlState.techId}
             onJumpToTech={(stationId, techId) => handleSelectStation(stationId, techId)}
             onOpenCaseArea={handleOpenCaseStudy}
+            onOpenOntology={(nodeId) => handleOpenOntology(nodeId)}
           />
         )}
 
@@ -547,6 +630,20 @@ export function App() {
             }
             onSelectStation={(stationId) => handleSelectStation(stationId, null)}
             onSelectTech={handleSelectTech}
+            onOpenOntology={(nodeId) => handleOpenOntology(nodeId)}
+          />
+        )}
+
+        {urlState.view === 'ontology' && (
+          <OntologyWorkbenchView
+            initialNodeId={urlState.ontologyNodeId}
+            initialMode={urlState.ontologyMode}
+            initialScenarioId={urlState.ontologyScenarioId}
+            initialT={urlState.ontologyT}
+            onSyncUrlState={handleSyncOntologyUrl}
+            onJumpToStation={(stationId, techId) => handleSelectStation(stationId, techId ?? null)}
+            onJumpToCaseArea={(caseId, areaId) => handleOpenCaseStudy(caseId, areaId)}
+            onJumpToTech={handleSelectTech}
           />
         )}
 
