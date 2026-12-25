@@ -1,0 +1,343 @@
+import { describe, expect, it } from 'vitest';
+import { ATLAS_DATA } from '../src/data';
+import {
+  buildCoreOntologyGraph,
+  buildExpandedOntologyGraph,
+  buildSatelliteNodes,
+  CORE_ONTOLOGY_GRAPH,
+  resolveOntologyNodeTarget,
+} from '../src/data/ontology/buildOntologyGraph';
+import { EVOLUTION_PHASES, KINETIC_SCENARIOS } from '../src/data/ontology/scenarios';
+import type { OntologyLinkType, OntologyObjectType } from '../src/types/ontology';
+import {
+  computeBlastRadius,
+  computeShortestPath,
+  evaluate4DFrame,
+  filterOntologyGraph,
+  reconcileExternalNodeSelection,
+} from '../src/utils/ontologyGraph';
+
+describe('Palantir 3D/4D 통합 온톨로지 그래프·알고리즘·시나리오 무결성', () => {
+  it('단일 진실 공급원에서 핵심 34개 객체(17역·9실전영역·4하드게이트·4평면)와 6종 링크를 결정론적으로 파생한다', () => {
+    const graph = buildCoreOntologyGraph();
+
+    expect(graph.nodes).toHaveLength(34);
+    expect(graph.nodes.filter((n) => n.type === 'station')).toHaveLength(17);
+    expect(graph.nodes.filter((n) => n.type === 'case_area')).toHaveLength(9);
+    expect(graph.nodes.filter((n) => n.type === 'safety_gate')).toHaveLength(4);
+    expect(graph.nodes.filter((n) => n.type === 'plane')).toHaveLength(4);
+
+    // 모든 핵심 노드 ID 고유성 및 4개 하드 게이트 존재 확인
+    const ids = new Set(graph.nodes.map((n) => n.id));
+    expect(ids.size).toBe(34);
+    for (const gateId of [
+      'gate-kis-lease',
+      'gate-plane-l-lock',
+      'gate-secret-in-memory',
+      'gate-sqlite-single-writer',
+    ]) {
+      expect(graph.nodeById.get(gateId)?.type).toBe('safety_gate');
+    }
+
+    // 6종 Typed Link 전부 존재하고 양 끝점 참조가 모두 유효함
+    const linkTypes = new Set(graph.links.map((l) => l.type));
+    const expectedLinkTypes: OntologyLinkType[] = [
+      'depends_on',
+      'implements',
+      'guarded_by',
+      'verifies',
+      'mitigates',
+      'isolates',
+    ];
+    for (const lt of expectedLinkTypes) {
+      expect(linkTypes.has(lt), `누락된 링크 타입: ${lt}`).toBe(true);
+    }
+    for (const link of graph.links) {
+      expect(graph.nodeById.has(link.source), `잘못된 source: ${link.source}`).toBe(true);
+      expect(graph.nodeById.has(link.target), `잘못된 target: ${link.target}`).toBe(true);
+    }
+
+    // 계층형 3D 공간 좌표계 범위(X: -14..14, Y: -8..8, Z: -8..8) 및 최소 이격 거리(>= 2.2) 보장
+    for (const n of graph.nodes) {
+      expect(n.position.x).toBeGreaterThanOrEqual(-14);
+      expect(n.position.x).toBeLessThanOrEqual(14);
+      expect(n.position.y).toBeGreaterThanOrEqual(-8);
+      expect(n.position.y).toBeLessThanOrEqual(8);
+      expect(n.position.z).toBeGreaterThanOrEqual(-8);
+      expect(n.position.z).toBeLessThanOrEqual(8);
+    }
+    for (let i = 0; i < graph.nodes.length; i++) {
+      for (let j = i + 1; j < graph.nodes.length; j++) {
+        const a = graph.nodes[i]!.position;
+        const b = graph.nodes[j]!.position;
+        const dist = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+        expect(
+          dist,
+          `노드 겹침 위험: ${graph.nodes[i]!.id} <-> ${graph.nodes[j]!.id} (${dist.toFixed(2)})`,
+        ).toBeGreaterThanOrEqual(2.2);
+      }
+    }
+  });
+
+  it('동적 위성 확장(buildSatelliteNodes)이 전체 352개 기술과 1:1 완결 매핑된다', () => {
+    const coveredTechIds = new Set<string>();
+
+    for (const station of ATLAS_DATA.stations) {
+      const parent = CORE_ONTOLOGY_GRAPH.nodeById.get(station.id);
+      expect(parent).toBeDefined();
+      const { nodes: satNodes, links: satLinks } = buildSatelliteNodes(parent!, CORE_ONTOLOGY_GRAPH);
+      expect(satNodes).toHaveLength(station.techIds.length);
+      expect(satLinks.length).toBeGreaterThanOrEqual(station.techIds.length);
+
+      for (const sat of satNodes) {
+        expect(sat.type).toBe('technology');
+        expect(sat.techId).toBeDefined();
+        expect(sat.parentNodeId).toBe(station.id);
+        coveredTechIds.add(sat.techId!);
+      }
+    }
+
+    expect(coveredTechIds.size).toBe(352);
+    for (const tech of ATLAS_DATA.technologies) {
+      expect(coveredTechIds.has(tech.id), `위성 누락 기술: ${tech.id}`).toBe(true);
+      const resolved = resolveOntologyNodeTarget(`tech:${tech.id}`);
+      expect(resolved?.nodeId).toBe(`tech:${tech.id}`);
+      expect(resolved?.expandParentId).toBeTruthy();
+    }
+
+    // 확장 그래프 결합 검증
+    const expanded = buildExpandedOntologyGraph('data-storage', CORE_ONTOLOGY_GRAPH);
+    expect(expanded.nodes.length).toBeGreaterThan(34);
+    expect(expanded.nodeById.has('tech:sqlite')).toBe(true);
+  });
+
+  it('회귀(M1): 하드 게이트 위성 펼침 후 기술 위성 선택·URL 되먹임 시 위성 펼침 부모가 바뀌지 않는다', () => {
+    const gateParentId = 'gate-sqlite-single-writer';
+    const expandedGateGraph = buildExpandedOntologyGraph(gateParentId, CORE_ONTOLOGY_GRAPH);
+    expect(expandedGateGraph.nodeById.get('tech:idempotency')?.parentNodeId).toBe(gateParentId);
+
+    // 1) 자신이 onSyncUrlState로 내보낸 자기 되먹임은 무시(null 반환)
+    const selfFeedback = reconcileExternalNodeSelection({
+      incomingNodeId: 'tech:idempotency',
+      lastSyncedNodeId: 'tech:idempotency',
+      activeGraph: expandedGateGraph,
+      currentExpandedParentId: gateParentId,
+    });
+    expect(selfFeedback).toBeNull();
+
+    // 2) 외부 URL로 들어오더라도 이미 현재 활성 그래프에 존재하는 위성이면 기존 부모를 덮어쓰지 않음
+    const alreadyInActiveGraph = reconcileExternalNodeSelection({
+      incomingNodeId: 'tech:idempotency',
+      lastSyncedNodeId: 'gate-sqlite-single-writer',
+      activeGraph: expandedGateGraph,
+      currentExpandedParentId: gateParentId,
+    });
+    expect(alreadyInActiveGraph).toEqual({
+      nextSelectedNodeId: 'tech:idempotency',
+      nextExpandedParentId: gateParentId,
+    });
+
+    // 3) 현재 그래프에 없는 외부 기술 딥링크(예: 기술 사전 → playwright)만 해당 기술의 기본 부모 역을 펼침
+    const externalDeepLink = reconcileExternalNodeSelection({
+      incomingNodeId: 'tech:playwright',
+      lastSyncedNodeId: 'gate-sqlite-single-writer',
+      activeGraph: expandedGateGraph,
+      currentExpandedParentId: gateParentId,
+    });
+    expect(externalDeepLink?.nextSelectedNodeId).toBe('tech:playwright');
+    expect(externalDeepLink?.nextExpandedParentId).toBe('testing-qa');
+  });
+
+  it('computeBlastRadius가 1~3홉 파급과 하드 게이트(SafetyGate) 차단을 정확히 산출한다', () => {
+    const blast = computeBlastRadius(CORE_ONTOLOGY_GRAPH, 'case:storage-ledger', 3);
+    expect(blast.originNodeId).toBe('case:storage-ledger');
+    expect(blast.hopByNodeId.get('case:storage-ledger')).toBe(0);
+    expect(blast.nodesByHop[1]!.length).toBeGreaterThan(0);
+    expect(blast.blockingGateIds).toContain('gate-sqlite-single-writer');
+    expect(blast.totalImpactedCount).toBeGreaterThanOrEqual(5);
+    expect(blast.traversedLinkIds.size).toBeGreaterThan(0);
+
+    // 미등록 노드는 안전하게 빈 결과 반환
+    const unknown = computeBlastRadius(CORE_ONTOLOGY_GRAPH, 'non-existent-node', 3);
+    expect(unknown.totalImpactedCount).toBe(0);
+    expect(unknown.blockingGateIds).toEqual([]);
+  });
+
+  it('computeShortestPath가 최단 경로·동일 노드 0홉·미연결/미등록 노드를 정확히 처리한다', () => {
+    const path = computeShortestPath(CORE_ONTOLOGY_GRAPH, 'frontend', 'plane:L');
+    expect(path.found).toBe(true);
+    expect(path.nodeIds[0]).toBe('frontend');
+    expect(path.nodeIds[path.nodeIds.length - 1]).toBe('plane:L');
+    expect(path.steps.length).toBe(path.nodeIds.length - 1);
+    expect(path.steps.length).toBeGreaterThanOrEqual(2);
+
+    const same = computeShortestPath(CORE_ONTOLOGY_GRAPH, 'backend', 'backend');
+    expect(same.found).toBe(true);
+    expect(same.nodeIds).toEqual(['backend']);
+    expect(same.steps).toEqual([]);
+
+    const missing = computeShortestPath(CORE_ONTOLOGY_GRAPH, 'backend', 'unknown-target');
+    expect(missing.found).toBe(false);
+    expect(missing.steps).toEqual([]);
+
+    // 고립 노드가 있는 합성 그래프에서 미연결 검증
+    const isolatedGraph = {
+      nodes: [
+        CORE_ONTOLOGY_GRAPH.nodes[0]!,
+        { ...CORE_ONTOLOGY_GRAPH.nodes[1]!, id: 'isolated-node' },
+      ],
+      links: [],
+      nodeById: new Map([
+        [CORE_ONTOLOGY_GRAPH.nodes[0]!.id, CORE_ONTOLOGY_GRAPH.nodes[0]!],
+        ['isolated-node', { ...CORE_ONTOLOGY_GRAPH.nodes[1]!, id: 'isolated-node' }],
+      ]),
+    };
+    const disconnected = computeShortestPath(
+      isolatedGraph,
+      CORE_ONTOLOGY_GRAPH.nodes[0]!.id,
+      'isolated-node',
+    );
+    expect(disconnected.found).toBe(false);
+  });
+
+  it('filterOntologyGraph가 Object Type · Link Type · 검색어 필터를 일관되게 적용한다', () => {
+    const gatesOnly = filterOntologyGraph(CORE_ONTOLOGY_GRAPH, {
+      objectTypes: new Set<OntologyObjectType>(['safety_gate']),
+      linkTypes: new Set<OntologyLinkType>(['guarded_by']),
+      query: '',
+    });
+    expect(gatesOnly.visibleNodes).toHaveLength(4);
+    expect(gatesOnly.visibleLinks).toHaveLength(0);
+
+    const queryMatched = filterOntologyGraph(CORE_ONTOLOGY_GRAPH, {
+      objectTypes: new Set<OntologyObjectType>(['station', 'case_area', 'safety_gate', 'plane']),
+      linkTypes: new Set<OntologyLinkType>([
+        'depends_on',
+        'implements',
+        'guarded_by',
+        'verifies',
+        'mitigates',
+        'isolates',
+      ]),
+      query: 'Plane L',
+    });
+    expect(queryMatched.visibleNodes.some((n) => n.id === 'plane:L')).toBe(true);
+    expect(queryMatched.visibleNodes.some((n) => n.id === 'gate-plane-l-lock')).toBe(true);
+  });
+
+  it('6단계 진화 타임라인과 4종 Kinetic 시나리오의 모든 참조와 4D 프레임 평가가 무결하다', () => {
+    expect(EVOLUTION_PHASES).toHaveLength(6);
+    expect(EVOLUTION_PHASES[0]!.startT).toBe(0);
+    expect(EVOLUTION_PHASES[EVOLUTION_PHASES.length - 1]!.endT).toBe(100);
+
+    for (const phase of EVOLUTION_PHASES) {
+      for (const nid of phase.highlightNodeIds) {
+        expect(CORE_ONTOLOGY_GRAPH.nodeById.has(nid), `진화 ${phase.phase}단계 누락 노드: ${nid}`).toBe(
+          true,
+        );
+      }
+    }
+
+    const frameStart = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'evolution', 5);
+    const frameEnd = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'evolution', 100);
+    expect(frameEnd.activeCount).toBe(34);
+    expect(frameStart.activeCount).toBeLessThan(frameEnd.activeCount);
+
+    expect(KINETIC_SCENARIOS.map((s) => s.id)).toEqual([
+      'dup-signup-ledger',
+      'sqlite-sigbus',
+      'unauthorized-live-deploy',
+      'external-api-burst',
+    ]);
+
+    const coreEdgePairSet = new Set<string>();
+    for (const link of CORE_ONTOLOGY_GRAPH.links) {
+      coreEdgePairSet.add(`${link.source}::${link.target}`);
+      coreEdgePairSet.add(`${link.target}::${link.source}`);
+    }
+
+    for (const sc of KINETIC_SCENARIOS) {
+      expect(CORE_ONTOLOGY_GRAPH.nodeById.has(sc.originNodeId), `${sc.id} origin`).toBe(true);
+      expect(sc.stages).toHaveLength(4);
+      expect(sc.stages[0]!.startT).toBe(0);
+      expect(sc.stages[3]!.endT).toBe(100);
+
+      for (const gid of sc.guardGateIds) {
+        expect(CORE_ONTOLOGY_GRAPH.nodeById.get(gid)?.type, `${sc.id} guard ${gid}`).toBe(
+          'safety_gate',
+        );
+      }
+
+      for (const st of sc.stages) {
+        for (const nid of [...st.activeNodeIds, ...st.blockedGateIds, ...st.recoveredNodeIds]) {
+          expect(CORE_ONTOLOGY_GRAPH.nodeById.has(nid), `${sc.id} stage ${st.stage} node ${nid}`).toBe(
+            true,
+          );
+        }
+        for (const [a, b] of st.impactedEdgePairs) {
+          expect(CORE_ONTOLOGY_GRAPH.nodeById.has(a), `${sc.id} edge src ${a}`).toBe(true);
+          expect(CORE_ONTOLOGY_GRAPH.nodeById.has(b), `${sc.id} edge dst ${b}`).toBe(true);
+          expect(
+            coreEdgePairSet.has(`${a}::${b}`),
+            `${sc.id} stage ${st.stage} impactedEdgePair가 실제 그래프 링크에 존재해야 함: ${a} <-> ${b}`,
+          ).toBe(true);
+        }
+      }
+
+      // 게이트 차단 단계(t=60)에서 blockedGateIds가 정상 출력됨
+      const blockFrame = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'kinetic', 60, { scenarioId: sc.id });
+      expect(blockFrame.blockedGateIds.length).toBeGreaterThanOrEqual(1);
+    }
+
+    // Blast 모드 프레임 평가
+    const blast = computeBlastRadius(CORE_ONTOLOGY_GRAPH, 'case:storage-ledger', 3);
+    const blastFrame = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'blast', 90, { blastResult: blast });
+    expect(blastFrame.nodeStatus.get('case:storage-ledger')).toBe('origin');
+    expect(blastFrame.blockedGateIds).toContain('gate-sqlite-single-writer');
+  });
+
+  it('온톨로지 데이터·시나리오에 사적 IP·로컬 경로·시크릿·내부 도구명이 단 1건도 포함되지 않았다', () => {
+    const fullPayload = JSON.stringify({
+      nodes: CORE_ONTOLOGY_GRAPH.nodes,
+      links: CORE_ONTOLOGY_GRAPH.links,
+      evolution: EVOLUTION_PHASES,
+      kinetic: KINETIC_SCENARIOS,
+    });
+    const localPathPattern = new RegExp(
+      `\\/(?:${['ho', 'me'].join('')}|${['Use', 'rs'].join('')})\\/[a-zA-Z0-9._-]+\\/`,
+    );
+    const privateIpPattern = new RegExp(
+      `\\b${['192', '168'].join('\\.')}\\.\\d+\\.\\d+\\b|\\b10\\.\\d+\\.\\d+\\.\\d+\\b|\\b172\\.(?:1[6-9]|2\\d|3[01])\\.\\d+\\.\\d+\\b`,
+    );
+    const secretPattern = new RegExp(
+      `\\b(?:${['ghp', '_'].join('')}[A-Za-z0-9]{20,}|${['github', '_pat_'].join('')}[A-Za-z0-9_]{20,}|${['sk', '-'].join('')}(?:proj-|live-)?[A-Za-z0-9]{20,}|${['AI', 'za'].join('')}[0-9A-Za-z_-]{20,})\\b`,
+    );
+    const internalBotPattern = new RegExp(
+      `\\b(?:${[
+        ['dev', 'orchestrator'].join('-'),
+        ['dev', 'reviewer'].join('-'),
+        ['decision', 'arbiter'].join('-'),
+        ['gon', `${'or'}ca`, 'bots'].join('-'),
+        ['Her', 'mes'].join(''),
+      ].join('|')})\\b`,
+      'i',
+    );
+    expect(fullPayload).not.toMatch(localPathPattern);
+    expect(fullPayload).not.toMatch(privateIpPattern);
+    expect(fullPayload).not.toMatch(secretPattern);
+    expect(fullPayload).not.toMatch(internalBotPattern);
+
+    // 신규 작성 온톨로지 콘텐츠(기존 기술 카탈로그 ID 목록 제외)에는 내부 플랫폼 약칭도 0건이어야 한다
+    const authoredPayload = JSON.stringify({
+      nodes: CORE_ONTOLOGY_GRAPH.nodes.map(({ relatedTechIds: _ignored, ...rest }) => rest),
+      links: CORE_ONTOLOGY_GRAPH.links,
+      evolution: EVOLUTION_PHASES,
+      kinetic: KINETIC_SCENARIOS,
+    });
+    const platformShortPattern = new RegExp(
+      `\\b(?:${[['Or', 'ca'].join(''), ['a', 'gy'].join('')].join('|')})\\b`,
+      'i',
+    );
+    expect(authoredPayload).not.toMatch(platformShortPattern);
+  });
+});

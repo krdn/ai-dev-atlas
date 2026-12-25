@@ -3,6 +3,8 @@
  * 별도 서버·네트워크 없이 브라우저에서 file:// 로 바로 열 수 있는
  * 단일 자체완결 HTML 미리보기(CSS + JS + 데이터 인라인) 생성기.
  * 빌드 산출물은 Git에 커밋하지 않고 --out 경로(기본 .local/ai-dev-atlas-preview.html)에 기록한다.
+ * 오프라인 단일 HTML에서는 three.js를 경량 스텁으로 치환해 경량 크기를 유지하고
+ * 무의존성 2.5D 3D 투영 캔버스 엔진으로 동일 기능을 제공한다.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,6 +26,29 @@ function parseOutPath() {
   return path.join(repoRoot, '.local', 'ai-dev-atlas-preview.html');
 }
 
+/** 오프라인 단일 HTML 경량화를 위해 three 및 WebGL 전용 렌더러 모듈을 경량 스텁으로 치환한다. */
+const standaloneThreeStubPlugin = {
+  name: 'standalone-three-stub',
+  setup(build) {
+    build.onResolve({ filter: /^three($|\/)/ }, (args) => ({
+      path: args.path,
+      namespace: 'three-stub',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'three-stub' }, () => ({
+      contents: 'export default {};',
+      loader: 'js',
+    }));
+    build.onResolve({ filter: /ThreeOntologyCanvas$/ }, (args) => ({
+      path: args.path,
+      namespace: 'three-canvas-stub',
+    }));
+    build.onLoad({ filter: /.*/, namespace: 'three-canvas-stub' }, () => ({
+      contents: 'export default function ThreeOntologyCanvasStub() { return null; }',
+      loader: 'js',
+    }));
+  },
+};
+
 async function main() {
   const outPath = parseOutPath();
   const result = await esbuild.build({
@@ -35,7 +60,11 @@ async function main() {
     platform: 'browser',
     target: ['es2022'],
     jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': '"production"' },
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      __STANDALONE_BUILD__: 'true',
+    },
+    plugins: [standaloneThreeStubPlugin],
     write: false,
     outdir: 'out',
   });

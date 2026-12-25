@@ -6,9 +6,18 @@ import {
   STATION_BY_ID,
   TECH_BY_ID,
 } from '../data';
+import { resolveOntologyNodeTarget } from '../data/ontology/buildOntologyGraph';
+import { KINETIC_SCENARIO_BY_ID } from '../data/ontology/scenarios';
 import type { ImportanceTier } from '../types/atlas';
+import type { Ontology4DMode } from '../types/ontology';
 
-export type AtlasViewMode = 'map' | 'stages' | 'catalog' | 'case-study' | 'sources';
+export type AtlasViewMode =
+  | 'map'
+  | 'stages'
+  | 'catalog'
+  | 'case-study'
+  | 'ontology'
+  | 'sources';
 
 export interface AtlasUrlState {
   goalId: string;
@@ -19,6 +28,10 @@ export interface AtlasUrlState {
   techId: string | null;
   caseId?: string;
   caseAreaId?: string;
+  ontologyNodeId?: string;
+  ontologyMode?: Ontology4DMode;
+  ontologyScenarioId?: string;
+  ontologyT?: number;
 }
 
 export const DEFAULT_URL_STATE: AtlasUrlState = {
@@ -31,7 +44,22 @@ export const DEFAULT_URL_STATE: AtlasUrlState = {
 };
 
 const VALID_TIERS = new Set<string>(['all', 'essential', 'important', 'advanced']);
-const VALID_VIEWS = new Set<string>(['map', 'stages', 'catalog', 'case-study', 'sources']);
+const VALID_VIEWS = new Set<string>([
+  'map',
+  'stages',
+  'catalog',
+  'case-study',
+  'ontology',
+  'sources',
+]);
+const VALID_ONTOLOGY_MODES = new Set<string>(['evolution', 'kinetic', 'blast']);
+
+function parseClampedT(raw: string | null): number | undefined {
+  if (raw === null || raw.trim() === '') return undefined;
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
 
 /** 쿼리 문자열(`?...`) 또는 해시 상태(`#?...` / `#goal=...`)에서 안전한 선택 상태를 복원한다. */
 export function parseUrlState(rawInput: string): AtlasUrlState {
@@ -74,9 +102,29 @@ export function parseUrlState(rawInput: string): AtlasUrlState {
       ? rawArea
       : undefined;
 
+  // 온톨로지 3D/4D 화이트리스트 파라미터 파싱
+  const rawNode = params.get('node') ?? '';
+  const resolvedNode = rawNode ? resolveOntologyNodeTarget(rawNode) : null;
+  const validOntologyNodeId = resolvedNode?.nodeId;
+
+  const rawMode = params.get('mode') ?? '';
+  const validOntologyMode = VALID_ONTOLOGY_MODES.has(rawMode)
+    ? (rawMode as Ontology4DMode)
+    : undefined;
+
+  const rawScenario = params.get('scenario') ?? '';
+  const validOntologyScenarioId =
+    rawScenario && KINETIC_SCENARIO_BY_ID.has(rawScenario) ? rawScenario : undefined;
+
+  const validOntologyT = parseClampedT(params.get('t'));
+
   const state: AtlasUrlState = { goalId, stationId, tier, query, view, techId };
   if (validCaseId) state.caseId = validCaseId;
   if (validAreaId) state.caseAreaId = validAreaId;
+  if (validOntologyNodeId) state.ontologyNodeId = validOntologyNodeId;
+  if (validOntologyMode) state.ontologyMode = validOntologyMode;
+  if (validOntologyScenarioId) state.ontologyScenarioId = validOntologyScenarioId;
+  if (validOntologyT !== undefined) state.ontologyT = validOntologyT;
   return state;
 }
 
@@ -95,6 +143,18 @@ export function serializeUrlState(state: AtlasUrlState): string {
   const areaCaseId = state.caseId ?? CASE_STUDIES[0]?.id;
   if (state.caseAreaId && areaCaseId && getCaseStudyArea(areaCaseId, state.caseAreaId)) {
     params.set('area', state.caseAreaId);
+  }
+  if (state.ontologyNodeId && resolveOntologyNodeTarget(state.ontologyNodeId)) {
+    params.set('node', state.ontologyNodeId);
+  }
+  if (state.ontologyMode && VALID_ONTOLOGY_MODES.has(state.ontologyMode)) {
+    params.set('mode', state.ontologyMode);
+  }
+  if (state.ontologyScenarioId && KINETIC_SCENARIO_BY_ID.has(state.ontologyScenarioId)) {
+    params.set('scenario', state.ontologyScenarioId);
+  }
+  if (state.ontologyT !== undefined && Number.isFinite(state.ontologyT)) {
+    params.set('t', String(Math.max(0, Math.min(100, Math.round(state.ontologyT)))));
   }
   return `?${params.toString()}`;
 }
@@ -131,7 +191,7 @@ export function tryParseHashState(hash: string): AtlasUrlState | null {
 /**
  * 공유 링크 문자열 생성:
  * - http(s): origin + pathname + ?query
- * - file:// 로컬 파일 모드: 사적 로컬 경로(/home/..., C:\...)를 절대 포함하지 않고 상대 쿼리 문자열만 반환!
+ * - file:// 로컬 파일 모드: 사적 로컬 경로를 절대 포함하지 않고 상대 쿼리 문자열만 반환한다.
  */
 export function buildSafeShareLink(
   state: AtlasUrlState,
