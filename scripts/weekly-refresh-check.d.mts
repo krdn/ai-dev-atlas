@@ -1,4 +1,4 @@
-import type { IncomingMessage } from 'node:http';
+import type { ClientRequest, IncomingMessage } from 'node:http';
 import type { RequestOptions } from 'node:https';
 import type { Readable } from 'node:stream';
 import type { SourceRecord } from '../src/types/atlas';
@@ -23,7 +23,12 @@ export function isPrivateOrSpecialIp(ip: string): boolean;
 
 export function assertPublicDns(
   hostname: string,
-  options?: { lookupFn?: DnsLookupFn },
+  options?: {
+    lookupFn?: DnsLookupFn;
+    timeoutMs?: number;
+    totalTimeoutMs?: number;
+    isBlockedIpFn?: (ip: string) => boolean;
+  },
 ): Promise<VerifiedDnsRecord[]>;
 
 export function createPinnedLookup(
@@ -57,6 +62,28 @@ export interface FetchRegisteredSourceSharedMods {
   ) => { title: string; normalizedText: string; textTruncated?: boolean };
 }
 
+export interface PinnedHttpsConnection {
+  req: ClientRequest;
+  res: IncomingMessage;
+  timer: ReturnType<typeof setTimeout>;
+  markIntentionallyClosed: () => void;
+  isIntentionallyClosed: () => boolean;
+}
+
+export function requestHttpsPinned(
+  targetUrl: URL,
+  verifiedRecords: readonly VerifiedDnsRecord[],
+  options: {
+    timeoutMs: number;
+    totalTimeoutMs?: number;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    requestFn?: (options: RequestOptions | any, callback: (res: IncomingMessage | any) => void) => any;
+    isBlockedIpFn?: (ip: string) => boolean;
+    tlsCa?: string | Buffer | ReadonlyArray<string | Buffer>;
+    connectPort?: number;
+  },
+): Promise<PinnedHttpsConnection>;
+
 export interface FetchRegisteredSourceOptions {
   timeoutMs?: number;
   maxBytes?: number;
@@ -64,6 +91,12 @@ export interface FetchRegisteredSourceOptions {
   lookupFn?: DnsLookupFn;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   requestFn?: (options: RequestOptions | any, callback: (res: IncomingMessage | any) => void) => any;
+  /** 테스트 전용 내부 DI 훅 (CLI 옵션으로 노출 금지, 기본값: isPrivateOrSpecialIp) */
+  isBlockedIpFn?: (ip: string) => boolean;
+  /** 테스트 전용 로컬 자체서명 TLS CA 인증서 DI (CLI 옵션으로 노출 금지) */
+  tlsCa?: string | Buffer | ReadonlyArray<string | Buffer>;
+  /** 테스트 전용 로컬 임시 TLS 포트 연결 DI (URL 자체 포트 검증 통과 후에만 소켓 목적지에 사용) */
+  connectPort?: number;
 }
 
 export function fetchRegisteredSource(

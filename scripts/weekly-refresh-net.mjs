@@ -116,9 +116,12 @@ const IPV6_SPECIAL_CIDRS = [
   '64:ff9b::/96', // NAT64 Well-Known (RFC 6052)
   '64:ff9b:1::/48', // NAT64 Local-Use (RFC 8215)
   '100::/64', // Discard-Only (RFC 6666)
-  '2001:db8::/32', // Documentation (RFC 3849)
   '2001::/32', // Teredo (RFC 4380)
+  '2001:2::/48', // Benchmarking (RFC 5180)
+  '2001:db8::/32', // Documentation (RFC 3849)
   '2002::/16', // 6to4 (RFC 3056)
+  '3fff::/20', // Documentation (RFC 9637)
+  '5f00::/16', // SRv6 SIDs (RFC 9602)
   'fc00::/7', // Unique-Local ULA (RFC 4193)
   'fe80::/10', // Link-Local Unicast (RFC 4291)
   'fec0::/10', // Deprecated Site-Local (RFC 3879)
@@ -174,19 +177,66 @@ function canonicalIpKey(ip) {
   return null;
 }
 
+/** URL 객체가 표준 HTTPS(기본 포트 443/생략, 자격증명 없음)인지 확인한다. */
+function isStandardHttpsUrlObject(parsed) {
+  return (
+    parsed instanceof URL &&
+    parsed.protocol === 'https:' &&
+    (parsed.port === '' || parsed.port === '443') &&
+    !parsed.username &&
+    !parsed.password
+  );
+}
+
+/**
+ * 비동기 작업에 남은 시간 예산을 강제하고 완료·오류 어느 경로에서도 finally로 타이머를 해제한다.
+ */
+async function withTimeoutBudget(taskFn, budgetMs, timeoutMessage) {
+  if (!Number.isFinite(budgetMs) || budgetMs <= 0) {
+    throw new Error(timeoutMessage);
+  }
+  let timer = null;
+  try {
+    return await Promise.race([
+      Promise.resolve().then(taskFn),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(timeoutMessage));
+        }, budgetMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
 /**
  * 호스트명의 모든 DNS 응답을 1회 해석해 사설/특수 IP가 1개라도 섞여 있으면 즉시 차단하고,
  * 검증을 통과한 공인 IP 목록(IPv4 우선 정렬)을 반환한다.
+ * timeoutMs가 지정되면 DNS 조회 단계까지 시간 예산을 강제한다.
  */
-export async function assertPublicDns(hostname, { lookupFn = dns.lookup } = {}) {
-  const records = await lookupFn(hostname, { all: true });
+export async function assertPublicDns(
+  hostname,
+  { lookupFn = dns.lookup, timeoutMs, totalTimeoutMs, isBlockedIpFn = isPrivateOrSpecialIp } = {},
+) {
+  const displayTimeoutMs = totalTimeoutMs ?? timeoutMs;
+  const records =
+    timeoutMs !== undefined
+      ? await withTimeoutBudget(
+          () => lookupFn(hostname, { all: true }),
+          timeoutMs,
+          `DNS 조회 시간 초과(${hostname}, ${displayTimeoutMs}ms)`,
+        )
+      : await lookupFn(hostname, { all: true });
   if (!Array.isArray(records) || records.length === 0) {
     throw new Error(`DNS 조회 결과 없음(${hostname})`);
   }
   const normalized = [];
   for (const rec of records) {
     const address = rec && typeof rec === 'object' ? rec.address : undefined;
-    if (typeof address !== 'string' || isPrivateOrSpecialIp(address)) {
+    if (typeof address !== 'string' || isBlockedIpFn(address)) {
       throw new Error(`사설/특수 IP 차단(${hostname} -> ${String(address ?? 'invalid')})`);
     }
     const family = rec.family === 4 || rec.family === 6 ? rec.family : net.isIP(address);
@@ -395,7 +445,28 @@ function createDecodedBodyStream(res, isIntentionallyClosed = () => false) {
   return decoder;
 }
 
-function requestHttpsPinned(targetUrl, verifiedRecords, { timeoutMs, requestFn = https.request }) {
+export function requestHttpsPinned(
+  targetUrl,
+  verifiedRecords,
+  {
+    timeoutMs,
+    totalTimeoutMs,
+    requestFn = https.request,
+    isBlockedIpFn = isPrivateOrSpecialIp,
+    tlsCa,
+    connectPort,
+  },
+) {
+  if (!isStandardHttpsUrlObject(targetUrl)) {
+    return Promise.reject(
+      new Error(`비표준 HTTPS 프로토콜 또는 포트 차단(${String(targetUrl)})`),
+    );
+  }
+  const displayTimeoutMs = totalTimeoutMs ?? timeoutMs;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    return Promise.reject(new Error(`요청 시간 초과(${displayTimeoutMs}ms)`));
+  }
+  const targetConnectPort = connectPort ?? 443;
   const allowedKeys = new Set(verifiedRecords.map((r) => canonicalIpKey(r.address)).filter(Boolean));
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -409,11 +480,12 @@ function requestHttpsPinned(targetUrl, verifiedRecords, { timeoutMs, requestFn =
       {
         protocol: 'https:',
         hostname: targetUrl.hostname,
-        port: targetUrl.port ? Number(targetUrl.port) : 443,
+        port: targetConnectPort,
         path: `${targetUrl.pathname}${targetUrl.search}`,
         method: 'GET',
         servername: targetUrl.hostname,
         rejectUnauthorized: true,
+        ...(tlsCa !== undefined ? { ca: tlsCa } : {}),
         agent: false,
         autoSelectFamily: false,
         family: verifiedRecords[0].family,
@@ -428,6 +500,7 @@ function requestHttpsPinned(targetUrl, verifiedRecords, { timeoutMs, requestFn =
       },
       (res) => {
         if (settled) {
+          clearTimeout(timer);
           res.destroy();
           return;
         }
@@ -445,7 +518,7 @@ function requestHttpsPinned(targetUrl, verifiedRecords, { timeoutMs, requestFn =
 
     const timer = setTimeout(() => {
       if (!intentionallyClosed) {
-        req.destroy(new Error(`요청 시간 초과(${timeoutMs}ms)`));
+        req.destroy(new Error(`요청 시간 초과(${displayTimeoutMs}ms)`));
       }
     }, timeoutMs);
 
@@ -453,7 +526,7 @@ function requestHttpsPinned(targetUrl, verifiedRecords, { timeoutMs, requestFn =
       const verifySocketIp = () => {
         const remoteIp = socket.remoteAddress;
         const key = remoteIp ? canonicalIpKey(remoteIp) : null;
-        if (!remoteIp || isPrivateOrSpecialIp(remoteIp) || !key || !allowedKeys.has(key)) {
+        if (!remoteIp || isBlockedIpFn(remoteIp) || !key || !allowedKeys.has(key)) {
           req.destroy(
             new Error(`소켓 원격 IP 재검증 차단(${targetUrl.hostname} -> ${remoteIp ?? 'unknown'})`),
           );
@@ -491,6 +564,11 @@ export async function fetchRegisteredSource(
   const maxRedirects = opts.maxRedirects ?? DEFAULT_MAX_REDIRECTS;
   const lookupFn = opts.lookupFn ?? dns.lookup;
   const requestFn = opts.requestFn ?? https.request;
+  const isBlockedIpFn = opts.isBlockedIpFn ?? isPrivateOrSpecialIp;
+  const tlsCa = opts.tlsCa;
+  const connectPort = opts.connectPort;
+  const deadline = Date.now() + timeoutMs;
+  const getRemainingMs = () => deadline - Date.now();
   const checkRedirect =
     typeof isAllowedRedirectUrl === 'function'
       ? (candidate) => isAllowedRedirectUrl(source, candidate)
@@ -499,12 +577,23 @@ export async function fetchRegisteredSource(
   const redirectChain = [];
   let currentUrl = source.url;
 
-  if (!isValidOfficialHttpsUrl(currentUrl)) {
+  let initialParsed = null;
+  try {
+    initialParsed = new URL(currentUrl);
+  } catch {
+    initialParsed = null;
+  }
+
+  if (
+    !initialParsed ||
+    !isStandardHttpsUrlObject(initialParsed) ||
+    !isValidOfficialHttpsUrl(currentUrl)
+  ) {
     return {
       sourceId: source.id,
       url: source.url,
       ok: false,
-      error: '등록 URL이 공식 HTTPS 기준에 맞지 않습니다.',
+      error: '등록 URL이 공식 HTTPS 기준(기본 443 포트 포함)에 맞지 않습니다.',
     };
   }
 
@@ -512,7 +601,12 @@ export async function fetchRegisteredSource(
     const parsed = new URL(currentUrl);
     let verifiedRecords;
     try {
-      verifiedRecords = await assertPublicDns(parsed.hostname, { lookupFn });
+      verifiedRecords = await assertPublicDns(parsed.hostname, {
+        lookupFn,
+        timeoutMs: getRemainingMs(),
+        totalTimeoutMs: timeoutMs,
+        isBlockedIpFn,
+      });
     } catch (err) {
       return {
         sourceId: source.id,
@@ -526,7 +620,14 @@ export async function fetchRegisteredSource(
 
     let conn;
     try {
-      conn = await requestHttpsPinned(parsed, verifiedRecords, { timeoutMs, requestFn });
+      conn = await requestHttpsPinned(parsed, verifiedRecords, {
+        timeoutMs: getRemainingMs(),
+        totalTimeoutMs: timeoutMs,
+        requestFn,
+        isBlockedIpFn,
+        tlsCa,
+        connectPort,
+      });
     } catch (err) {
       const code = err && typeof err === 'object' && 'code' in err ? err.code : undefined;
       const msg = err instanceof Error ? err.message : String(err);
@@ -543,66 +644,66 @@ export async function fetchRegisteredSource(
     const { req, res, timer, markIntentionallyClosed, isIntentionallyClosed } = conn;
     const status = res.statusCode ?? 0;
 
-    if (status >= 300 && status < 400) {
-      const rawLoc = res.headers?.location;
-      const loc = Array.isArray(rawLoc) ? rawLoc[0] : rawLoc;
-      markIntentionallyClosed();
-      res.destroy();
-      clearTimeout(timer);
-
-      if (!loc) {
-        return {
-          sourceId: source.id,
-          url: source.url,
-          ok: false,
-          httpStatus: status,
-          finalUrl: currentUrl,
-          redirectChain,
-          error: `리다이렉트 Location 헤더 누락(HTTP ${status})`,
-        };
-      }
-      if (hop === maxRedirects) {
-        return {
-          sourceId: source.id,
-          url: source.url,
-          ok: false,
-          httpStatus: status,
-          finalUrl: currentUrl,
-          redirectChain,
-          error: `최대 리다이렉트 횟수(${maxRedirects}) 초과`,
-        };
-      }
-      let nextUrl;
-      try {
-        nextUrl = new URL(loc, currentUrl).toString();
-      } catch {
-        return {
-          sourceId: source.id,
-          url: source.url,
-          ok: false,
-          httpStatus: status,
-          finalUrl: loc,
-          redirectChain,
-          error: `잘못된 리다이렉트 URL(${loc})`,
-        };
-      }
-      redirectChain.push(nextUrl);
-      if (!checkRedirect(nextUrl)) {
-        return {
-          sourceId: source.id,
-          url: source.url,
-          ok: false,
-          httpStatus: status,
-          finalUrl: nextUrl,
-          redirectChain,
-          error: `허용되지 않는 리다이렉트 도메인 경계 차단(${nextUrl})`,
-        };
-      }
-      currentUrl = nextUrl;
-      continue;
-    }
-
     try {
+      if (status >= 300 && status < 400) {
+        const rawLoc = res.headers?.location;
+        const loc = Array.isArray(rawLoc) ? rawLoc[0] : rawLoc;
+        markIntentionallyClosed();
+        res.destroy();
+
+        if (!loc) {
+          return {
+            sourceId: source.id,
+            url: source.url,
+            ok: false,
+            httpStatus: status,
+            finalUrl: currentUrl,
+            redirectChain,
+            error: `리다이렉트 Location 헤더 누락(HTTP ${status})`,
+          };
+        }
+        if (hop === maxRedirects) {
+          return {
+            sourceId: source.id,
+            url: source.url,
+            ok: false,
+            httpStatus: status,
+            finalUrl: currentUrl,
+            redirectChain,
+            error: `최대 리다이렉트 횟수(${maxRedirects}) 초과`,
+          };
+        }
+        let nextParsed;
+        try {
+          nextParsed = new URL(loc, currentUrl);
+        } catch {
+          return {
+            sourceId: source.id,
+            url: source.url,
+            ok: false,
+            httpStatus: status,
+            finalUrl: loc,
+            redirectChain,
+            error: `잘못된 리다이렉트 URL(${loc})`,
+          };
+        }
+        const nextUrl = nextParsed.toString();
+        redirectChain.push(nextUrl);
+        if (!isStandardHttpsUrlObject(nextParsed) || !checkRedirect(nextUrl)) {
+          return {
+            sourceId: source.id,
+            url: source.url,
+            ok: false,
+            httpStatus: status,
+            finalUrl: nextUrl,
+            redirectChain,
+            error: `허용되지 않는 리다이렉트 도메인/포트 경계 차단(${nextUrl})`,
+          };
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+
       if (status < 200 || status >= 300) {
         markIntentionallyClosed();
         res.destroy();
