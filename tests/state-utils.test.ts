@@ -178,7 +178,9 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     expect(deployWorkflow).not.toContain('--live');
     expect(deployWorkflow).not.toContain('secrets.');
     expect(deployWorkflow).toContain('cancel-in-progress: false');
-    expect(deployWorkflow).toContain('actions/configure-pages@v5');
+    expect(deployWorkflow).toContain('persist-credentials: false');
+    expect(deployWorkflow).toContain("if: github.ref == 'refs/heads/main'");
+    expect(deployWorkflow).not.toContain('actions/configure-pages');
     expect(deployWorkflow).toContain('actions/upload-pages-artifact@v3');
     expect(deployWorkflow).toContain('actions/deploy-pages@v4');
   });
