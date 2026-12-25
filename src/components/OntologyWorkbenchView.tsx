@@ -20,13 +20,16 @@ import { EVOLUTION_PHASES, KINETIC_SCENARIOS } from '../data/ontology/scenarios'
 import type {
   CameraPresetId,
   Ontology4DMode,
+  OntologyCameraMode,
   OntologyLinkType,
   OntologyNode,
   OntologyObjectType,
+  OntologyQualityMode,
   OntologyRendererMode,
 } from '../types/ontology';
 import {
   CAMERA_PRESETS,
+  clampExplodeFactor,
   clampTimeT,
   computeBlastRadius,
   computeShortestPath,
@@ -138,8 +141,8 @@ export function OntologyWorkbenchView({
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState<0.5 | 1 | 2>(1);
 
-  const [selectedNodeId, setSelectedNodeId] = useState<string>(
-    initialResolved?.nodeId ?? 'gate-sqlite-single-writer',
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
+    initialResolved?.nodeId ?? null,
   );
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [expandedParentId, setExpandedParentId] = useState<string | null>(
@@ -154,31 +157,44 @@ export function OntologyWorkbenchView({
   const [pathTargetId, setPathTargetId] = useState<string>('plane:L');
   const [pathActive, setPathActive] = useState<boolean>(false);
 
-  // 필터 및 검색 상태
+  // 필터 및 검색 상태 (기본: 핵심 척추 링크 26개 중심, 필요 시 전체 링크 토글)
   const [enabledObjects, setEnabledObjects] = useState<Set<OntologyObjectType>>(
     () => new Set(ALL_OBJECT_TYPES),
   );
   const [enabledLinks, setEnabledLinks] = useState<Set<OntologyLinkType>>(
     () => new Set(ALL_LINK_TYPES),
   );
+  const [showAllLinks, setShowAllLinks] = useState<boolean>(false);
   const [nodeQuery, setNodeQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
 
-  // 카메라 & 렌더러 & 전체화면 상태
+  // 카메라 모드(원근/직교 CAD) · 층간 분해(1.0x~2.2x) · 품질(Bloom/표준) · 렌더러 · 전체화면
   const [cameraPreset, setCameraPreset] = useState<CameraPresetId>('matrix');
   const [cameraRequestNonce, setCameraRequestNonce] = useState(0);
+  const [cameraMode, setCameraMode] = useState<OntologyCameraMode>('perspective');
+  const [explodeFactor, setExplodeFactor] = useState<number>(1.0);
   const webglSupported = useMemo(() => detectWebGLAvailable(), []);
   const [rendererMode, setRendererMode] = useState<OntologyRendererMode>(() =>
     webglSupported && !IS_STANDALONE ? 'webgl' : 'canvas25d',
   );
   const [fallbackNotice, setFallbackNotice] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const fullscreenBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasFullscreenRef = useRef(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('detail');
   const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function'
       ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
       : false,
   );
+  const [qualityMode, setQualityMode] = useState<OntologyQualityMode>(() => {
+    if (typeof window === 'undefined') return 'high';
+    const isNarrow = window.innerWidth < 640;
+    const isReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return isNarrow || isReduced ? 'standard' : 'high';
+  });
 
   // 확장된 온톨로지 그래프 (핵심 34 + 선택 부모 노드의 동적 위성)
   const activeGraph = useMemo(
@@ -186,9 +202,12 @@ export function OntologyWorkbenchView({
     [expandedParentId],
   );
   const activeGraphRef = useRef(activeGraph);
-  activeGraphRef.current = activeGraph;
   const expandedParentIdRef = useRef(expandedParentId);
-  expandedParentIdRef.current = expandedParentId;
+
+  useEffect(() => {
+    activeGraphRef.current = activeGraph;
+    expandedParentIdRef.current = expandedParentId;
+  }, [activeGraph, expandedParentId]);
 
   // 자신이 onSyncUrlState로 내보낸 마지막 URL 페이로드를 추적해 자기 되먹임을 차단한다.
   const lastSyncedRef = useRef<{
@@ -237,25 +256,35 @@ export function OntologyWorkbenchView({
     setT(clamped);
   }, [initialT]);
 
-  // prefers-reduced-motion 감지
+  // prefers-reduced-motion 감지 (동작 줄이기 활성 시 표준 품질 전환)
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
+    const onChange = (e: MediaQueryListEvent) => {
+      setReducedMotion(e.matches);
+      if (e.matches) setQualityMode('standard');
+    };
     mq.addEventListener?.('change', onChange);
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
 
-  // Escape 키로 전체화면 종료
+  // Escape 키로 전체화면 종료 및 종료 시 트리거 버튼 포커스 복귀
   useEffect(() => {
-    if (!isFullscreen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsFullscreen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    if (isFullscreen) {
+      wasFullscreenRef.current = true;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setIsFullscreen(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }
+    if (wasFullscreenRef.current) {
+      wasFullscreenRef.current = false;
+      fullscreenBtnRef.current?.focus();
+    }
+    return undefined;
   }, [isFullscreen]);
 
   // 4D 시간축 재생 타이머 (reducedMotion 시 자동 재생 중단)
@@ -279,7 +308,7 @@ export function OntologyWorkbenchView({
   useEffect(() => {
     const effectiveScenario = mode === 'kinetic' ? scenarioId : undefined;
     const effectiveT = isPlaying ? lastSyncedRef.current.t : Math.round(t);
-    const sig = `${selectedNodeId}|${mode}|${effectiveScenario ?? ''}|${effectiveT ?? ''}`;
+    const sig = `${selectedNodeId ?? ''}|${mode}|${effectiveScenario ?? ''}|${effectiveT ?? ''}`;
     if (sig === lastSyncedRef.current.sig) return;
 
     lastSyncedRef.current = {
@@ -290,7 +319,7 @@ export function OntologyWorkbenchView({
       t: effectiveT,
     };
     onSyncUrlState({
-      ontologyNodeId: selectedNodeId,
+      ontologyNodeId: selectedNodeId ?? undefined,
       ontologyMode: mode,
       ontologyScenarioId: effectiveScenario,
       ontologyT: effectiveT,
@@ -336,8 +365,9 @@ export function OntologyWorkbenchView({
     [activeGraph, mode, t, scenarioId, blastResult, shortestPathResult],
   );
 
-  const selectedNode: OntologyNode | undefined =
-    activeGraph.nodeById.get(selectedNodeId) ?? activeGraph.nodes[0];
+  const selectedNode: OntologyNode | undefined = selectedNodeId
+    ? activeGraph.nodeById.get(selectedNodeId)
+    : undefined;
 
   const selectedConnections = useMemo(() => {
     if (!selectedNode) return { outgoing: [], incoming: [] };
@@ -371,7 +401,7 @@ export function OntologyWorkbenchView({
   const handleToggleSatellites = (node: OntologyNode) => {
     if (expandedParentId === node.id) {
       setExpandedParentId(null);
-      if (selectedNodeId.startsWith('tech:')) {
+      if (selectedNodeId?.startsWith('tech:')) {
         setSelectedNodeId(node.id);
       }
     } else {
@@ -450,11 +480,23 @@ export function OntologyWorkbenchView({
     expandedParentId,
     cameraPreset,
     cameraRequestNonce,
+    cameraMode,
+    explodeFactor,
+    qualityMode,
+    showAllLinks,
+    hasActivePath: Boolean(shortestPathResult?.found),
+    hasActiveBlast: mode === 'blast' && Boolean(blastResult && blastResult.totalImpactedCount > 0),
     reducedMotion,
     onSelectNode: (id: string) => handleSelectNode(id, false),
+    onClearSelection: () => setSelectedNodeId(null),
     onHoverNode: setHoveredNodeId,
     onWebGLFallback: handleWebGLFallback,
   };
+
+  const backboneLinkCount = useMemo(
+    () => visibleLinks.filter((l) => l.isBackbone).length,
+    [visibleLinks],
+  );
 
   const groupedNodesForList = useMemo(() => {
     const groups: Array<{ type: OntologyObjectType; items: OntologyNode[] }> = [];
@@ -512,6 +554,44 @@ export function OntologyWorkbenchView({
           <div className="ontology-hud-actions">
             <button
               type="button"
+              className={`onto-tool-btn${cameraMode === 'orthographic' ? ' active' : ''}`}
+              aria-pressed={cameraMode === 'orthographic'}
+              title="원근 3D 투영과 직교 CAD 설계도 투영 전환"
+              onClick={() =>
+                setCameraMode((prev) => (prev === 'perspective' ? 'orthographic' : 'perspective'))
+              }
+            >
+              {cameraMode === 'orthographic' ? '직교 CAD' : '원근 3D'}
+            </button>
+            <button
+              type="button"
+              className={`onto-tool-btn${showAllLinks ? ' active' : ''}`}
+              aria-pressed={showAllLinks}
+              title="기본 핵심 척추 링크만 보기와 전체 링크 표시 전환"
+              onClick={() => setShowAllLinks((v) => !v)}
+            >
+              {showAllLinks ? `전체 링크 (${visibleLinks.length})` : `핵심 링크 (${backboneLinkCount})`}
+            </button>
+            <button
+              type="button"
+              className={`onto-tool-btn${qualityMode === 'high' && !reducedMotion ? ' active' : ''}`}
+              aria-pressed={qualityMode === 'high' && !reducedMotion}
+              disabled={effectiveRenderer !== 'webgl' || reducedMotion}
+              title={
+                effectiveRenderer !== 'webgl'
+                  ? '2.5D 경량 엔진에서는 표준 품질로 동작합니다'
+                  : reducedMotion
+                    ? '동작 줄이기 설정에서는 표준 품질을 사용합니다'
+                    : '선택적 Bloom 고화질 후처리와 표준 렌더링 전환'
+              }
+              onClick={() => setQualityMode((prev) => (prev === 'high' ? 'standard' : 'high'))}
+            >
+              {qualityMode === 'high' && !reducedMotion && effectiveRenderer === 'webgl'
+                ? '고화질(Bloom)'
+                : '표준'}
+            </button>
+            <button
+              type="button"
               className="onto-tool-btn"
               aria-expanded={showFilters}
               onClick={() => setShowFilters((v) => !v)}
@@ -534,6 +614,7 @@ export function OntologyWorkbenchView({
               {effectiveRenderer === 'webgl' ? 'WebGL 3D' : '2.5D 경량'}
             </button>
             <button
+              ref={fullscreenBtnRef}
               type="button"
               className="onto-tool-btn"
               aria-pressed={isFullscreen}
@@ -544,7 +625,7 @@ export function OntologyWorkbenchView({
           </div>
         </div>
 
-        {/* 카메라 프리셋 + 노드 빠른 검색 줄 */}
+        {/* 카메라 프리셋 + 층간 분해 슬라이더 + 노드 빠른 검색 줄 */}
         <div className="ontology-sub-bar">
           <div className="ontology-preset-group" role="group" aria-label="3D 카메라 프리셋">
             {CAMERA_PRESETS.map((preset) => (
@@ -561,6 +642,23 @@ export function OntologyWorkbenchView({
                 {preset.label}
               </button>
             ))}
+          </div>
+
+          <div className="ontology-explode-control">
+            <label htmlFor="ontology-explode-slider" className="onto-explode-label">
+              층간 분해 <strong>{explodeFactor.toFixed(1)}x</strong>
+            </label>
+            <input
+              id="ontology-explode-slider"
+              type="range"
+              min={1.0}
+              max={2.2}
+              step={0.1}
+              value={explodeFactor}
+              aria-valuetext={`5층 아키텍처 층간 분해 ${explodeFactor.toFixed(1)}배`}
+              className="onto-explode-slider"
+              onChange={(e) => setExplodeFactor(clampExplodeFactor(Number(e.target.value)))}
+            />
           </div>
 
           <div className="ontology-search-wrap">
@@ -640,12 +738,30 @@ export function OntologyWorkbenchView({
           {/* 상단 좌측 텔레메트리 HUD */}
           <div className="onto-telemetry-bar" aria-live="polite">
             <span className="onto-telemetry-pill">
-              엔진: <strong>{effectiveRenderer === 'webgl' ? 'WebGL 3D' : '2.5D 투영'}</strong>
+              엔진:{' '}
+              <strong>
+                {effectiveRenderer === 'webgl' ? 'WebGL 3D' : '2.5D 투영'} ·{' '}
+                {cameraMode === 'orthographic' ? '직교 CAD' : '원근'}
+              </strong>
             </span>
             <span className="onto-telemetry-pill">
-              표시 객체: <strong>{visibleNodes.length}</strong> · 링크:{' '}
-              <strong>{visibleLinks.length}</strong>
+              객체: <strong>{visibleNodes.length}</strong> · 척추:{' '}
+              <strong>{showAllLinks ? visibleLinks.length : backboneLinkCount}</strong>
             </span>
+            {explodeFactor > 1.01 && (
+              <span className="onto-telemetry-pill">
+                분해: <strong>{explodeFactor.toFixed(1)}x</strong>
+              </span>
+            )}
+            {selectedNode && (
+              <button
+                type="button"
+                className="onto-telemetry-clear-btn"
+                onClick={() => setSelectedNodeId(null)}
+              >
+                선택 해제 ×
+              </button>
+            )}
             {expandedParentId && (
               <span className="onto-telemetry-pill satellite">
                 위성 펼침: <strong>{CORE_ONTOLOGY_GRAPH.nodeById.get(expandedParentId)?.shortLabel}</strong>
@@ -691,7 +807,10 @@ export function OntologyWorkbenchView({
               </span>
             </div>
             <span className="onto-controls-hint">
-              드래그 회전 · Shift+드래그 이동 · 휠 줌 · 클릭 선택
+              드래그 회전 · Shift+드래그 이동 · 휠 줌 · 배경 클릭 선택 해제
+            </span>
+            <span className="onto-mobile-scroll-hint">
+              화면 아래 인스펙터·타임라인으로 스크롤하려면 바깥 여백을 드래그하세요
             </span>
           </div>
         </div>
@@ -708,9 +827,11 @@ export function OntologyWorkbenchView({
             ).map((tab) => (
               <button
                 key={tab.id}
+                id={`onto-tab-${tab.id}`}
                 type="button"
                 role="tab"
                 aria-selected={inspectorTab === tab.id}
+                aria-controls={`onto-panel-${tab.id}`}
                 className={`onto-insp-tab${inspectorTab === tab.id ? ' active' : ''}`}
                 onClick={() => setInspectorTab(tab.id)}
               >
@@ -719,8 +840,68 @@ export function OntologyWorkbenchView({
             ))}
           </div>
 
+          {inspectorTab === 'detail' && !selectedNode && (
+            <div
+              id="onto-panel-detail"
+              className="onto-inspector-body"
+              role="tabpanel"
+              aria-labelledby="onto-tab-detail"
+            >
+              <div className="onto-insp-badges">
+                <span className="onto-meta-pill">5층 아키텍처 데크</span>
+                <span className="onto-meta-pill">핵심 척추 {backboneLinkCount}선</span>
+              </div>
+              <h3 className="onto-insp-title">5층 공간 온톨로지 개요</h3>
+              <p className="onto-insp-summary">
+                기본 화면에서는 5층 유리 데크(L5~L1)와 좌→우 생애주기 흐름, 그리고 핵심 구조 척추{' '}
+                {backboneLinkCount}개 경로만 선명하게 보여 97개 선 엉킴을 해소합니다. 임의의 노드를
+                클릭하면 1홉 인과 광섬유와 한글 관계 뱃지가 즉시 점등됩니다.
+              </p>
+
+              <div className="onto-deck-overview-list">
+                {ONTOLOGY_LAYERS.map((layer) => (
+                  <div key={layer.id} className="onto-deck-overview-row">
+                    <span className="onto-deck-overview-code" style={{ color: layer.color }}>
+                      {layer.code}
+                    </span>
+                    <span className="onto-deck-overview-name">{layer.shortLabel}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="onto-jump-section">
+                <h4 className="onto-sec-title">핵심 랜드마크 바로 선택</h4>
+                <div className="onto-jump-row">
+                  {(
+                    [
+                      { id: 'case:storage-ledger', label: '실전 원장·DB' },
+                      { id: 'gate-sqlite-single-writer', label: '단일 쓰기 게이트' },
+                      { id: 'gate-kis-lease', label: 'API 4레인 게이트' },
+                      { id: 'gate-plane-l-lock', label: 'Plane L 잠금' },
+                      { id: 'backend', label: '백엔드 역' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="onto-jump-btn"
+                      onClick={() => handleSelectNode(item.id, false)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {inspectorTab === 'detail' && selectedNode && (
-            <div className="onto-inspector-body" role="tabpanel">
+            <div
+              id="onto-panel-detail"
+              className="onto-inspector-body"
+              role="tabpanel"
+              aria-labelledby="onto-tab-detail"
+            >
               <div className="onto-insp-badges">
                 <span
                   className="onto-type-badge"
@@ -884,7 +1065,12 @@ export function OntologyWorkbenchView({
           )}
 
           {inspectorTab === 'path' && (
-            <div className="onto-inspector-body" role="tabpanel">
+            <div
+              id="onto-panel-path"
+              className="onto-inspector-body"
+              role="tabpanel"
+              aria-labelledby="onto-tab-path"
+            >
               <h3 className="onto-insp-title">최단 의존 · 방어 경로 탐색</h3>
               <p className="onto-insp-summary">
                 임의의 두 객체 사이를 연결하는 최단 온톨로지 경로를 BFS로 산출해 3D 캔버스에 발광
@@ -1017,7 +1203,12 @@ export function OntologyWorkbenchView({
           )}
 
           {inspectorTab === 'list' && (
-            <div className="onto-inspector-body" role="tabpanel">
+            <div
+              id="onto-panel-list"
+              className="onto-inspector-body"
+              role="tabpanel"
+              aria-labelledby="onto-tab-list"
+            >
               <p className="onto-insp-summary">
                 캔버스 조작 없이 키보드와 스크린리더만으로 모든 온톨로지 객체를 선택하고 영향 반경·위성
                 펼치기를 실행할 수 있습니다.

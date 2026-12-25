@@ -3,8 +3,10 @@ import { EVOLUTION_PHASES, KINETIC_SCENARIO_BY_ID, KINETIC_SCENARIOS } from '../
 import type {
   BlastRadiusResult,
   CameraPresetId,
+  LinkVisibilityTier,
   LinkVisualStatus,
   NodeVisualStatus,
+  Ontology4DCallout,
   Ontology4DMode,
   OntologyFilterOptions,
   OntologyFrameState,
@@ -32,10 +34,10 @@ export const CAMERA_PRESETS: ReadonlyArray<CameraPresetConfig> = [
     id: 'matrix',
     label: '전체 매트릭스',
     shortLabel: '전체',
-    yaw: 0.56,
+    yaw: 0.28,
     pitch: 0.34,
-    distance: 31,
-    target: { x: 0.2, y: -0.4, z: 0.4 },
+    distance: 36.8,
+    target: { x: 0.0, y: -1.05, z: 0.8 },
   },
   {
     id: 'planes',
@@ -297,6 +299,119 @@ export function clampTimeT(raw: number): number {
   return Math.max(0, Math.min(100, Math.round(raw)));
 }
 
+/** 층간 분해 배율(Exploded View)을 1.0x~2.2x 범위로 안전하게 제한한다. */
+export function clampExplodeFactor(raw: number): number {
+  if (!Number.isFinite(raw)) return 1.0;
+  return Math.max(1.0, Math.min(2.2, Math.round(raw * 100) / 100));
+}
+
+/** 5층 유리 데크 및 노드 Y 좌표를 층간 분해 배율에 맞춰 단조 확장한다. */
+export function computeExplodedY(baseY: number, explodeFactor: number): number {
+  const factor = clampExplodeFactor(explodeFactor);
+  return Number((baseY * factor).toFixed(4));
+}
+
+/** 노드의 3D 좌표에 현재 층간 분해 배율을 적용한다. */
+export function getExplodedPosition(position: Vec3, explodeFactor: number): Vec3 {
+  return {
+    x: position.x,
+    y: computeExplodedY(position.y, explodeFactor),
+    z: position.z,
+  };
+}
+
+/**
+ * 3단계 Focus + Context 링크 가시성 계층 판정:
+ * - hidden: 현재 진화 단계 이전 등 비활성 링크
+ * - active: 선택·호버 1홉, 최단 경로, 4D 현재 파급/차단/복구 링크 (굵은 GLSL 광섬유 튜브 + 방향 화살촉 + 한글 관계 뱃지)
+ * - backbone: 미선택 기본 화면의 핵심 척추 링크(또는 전체 링크 표시 토글 시 보조 링크)
+ * - context: 배경 맥락선 (초저불투명도 0.05~0.07)
+ */
+export function computeLinkVisibilityTier(params: {
+  link: OntologyLink;
+  linkStatus: LinkVisualStatus;
+  focusNodeId: string | null;
+  showAllLinks: boolean;
+  mode: Ontology4DMode;
+  hasActivePath?: boolean;
+  hasActiveBlast?: boolean;
+  expandedParentId?: string | null;
+}): LinkVisibilityTier {
+  const {
+    link,
+    linkStatus,
+    focusNodeId,
+    showAllLinks,
+    mode,
+    hasActivePath = false,
+    hasActiveBlast = false,
+    expandedParentId = null,
+  } = params;
+
+  if (linkStatus === 'inactive') return 'hidden';
+
+  if (
+    linkStatus === 'path' ||
+    linkStatus === 'impacted' ||
+    linkStatus === 'blocked' ||
+    linkStatus === 'recovered'
+  ) {
+    return 'active';
+  }
+
+  if (focusNodeId !== null && (link.source === focusNodeId || link.target === focusNodeId)) {
+    return 'active';
+  }
+
+  const isSatelliteLink = link.source.startsWith('tech:') || link.target.startsWith('tech:');
+  if (
+    isSatelliteLink &&
+    expandedParentId !== null &&
+    (link.source === expandedParentId || link.target === expandedParentId)
+  ) {
+    return focusNodeId === null || focusNodeId === expandedParentId ? 'backbone' : 'context';
+  }
+
+  const hasCausalFocus =
+    focusNodeId !== null ||
+    hasActivePath ||
+    mode === 'kinetic' ||
+    (mode === 'blast' && hasActiveBlast);
+
+  if (hasCausalFocus) {
+    return 'context';
+  }
+
+  if (link.isBackbone || showAllLinks || isSatelliteLink) {
+    return 'backbone';
+  }
+
+  return 'context';
+}
+
+/** 활성 링크 중점에 투영할 간결한 한글 관계 뱃지 문구 */
+export function getLinkRelationBadgeLabel(
+  link: OntologyLink,
+  status: LinkVisualStatus,
+): string {
+  if (status === 'blocked') return '게이트 차단';
+  if (status === 'recovered') return '완화·복구';
+  switch (link.type) {
+    case 'depends_on':
+      return '의존';
+    case 'implements':
+      return '실전 구현';
+    case 'guarded_by':
+      return '게이트 차단';
+    case 'verifies':
+      return '검증';
+    case 'mitigates':
+      return '완화·복구';
+    case 'isolates':
+      return '격리';
+  }
+}
+
 /**
  * 외부 URL(`initialNodeId`) 변경을 워크벤치 선택·위성 펼침 상태에 안전하게 반영한다.
  * 1) 워크벤치 자신이 `onSyncUrlState`로 내보낸 자기 되먹임은 무시한다.
@@ -399,6 +514,7 @@ export function evaluate4DFrame(
       nodeStatus,
       linkStatus,
       shockwaveOrigins,
+      callouts: [],
       activeCount,
       blockedGateIds,
     };
@@ -474,6 +590,53 @@ export function evaluate4DFrame(
       if (linkStatus.has(lid)) linkStatus.set(lid, 'path');
     }
 
+    const callouts: Ontology4DCallout[] = [];
+    const calloutSeen = new Set<string>();
+    const pushCallout = (
+      nodeId: string,
+      stepBadge: string,
+      tone: Ontology4DCallout['tone'],
+      priority: number,
+    ) => {
+      if (calloutSeen.has(nodeId) || !graph.nodeById.has(nodeId)) return;
+      calloutSeen.add(nodeId);
+      callouts.push({ nodeId, stepBadge, tone, priority });
+    };
+
+    // ③ 게이트 차단 최우선 고정
+    for (const gateId of stage.blockedGateIds) {
+      pushCallout(gateId, '③ 게이트 차단!', 'blocked', 100);
+    }
+
+    // ① 기점 유입 / 원인 해소
+    pushCallout(
+      scenario.originNodeId,
+      stage.stage === 1 ? '① 유입' : stage.stage >= 4 ? '④ 복구·검증' : '① 발생 기점',
+      stage.stage >= 4 ? 'recovered' : 'origin',
+      96,
+    );
+
+    // ④ 복구·검증 (4단계)
+    if (stage.stage >= 4) {
+      let recCount = 0;
+      for (const rid of stage.recoveredNodeIds) {
+        if (recCount >= 2) break;
+        if (!calloutSeen.has(rid)) {
+          pushCallout(rid, '④ 복구·검증', 'recovered', 88 - recCount);
+          recCount++;
+        }
+      }
+    } else if (stage.stage >= 2) {
+      // ② 확산 (2~3단계)
+      let impCount = 0;
+      for (const aid of stage.activeNodeIds) {
+        if (impCount >= 2) break;
+        if (aid === scenario.originNodeId || blockedSet.has(aid) || recoveredSet.has(aid)) continue;
+        pushCallout(aid, '② 확산', 'impacted', 86 - impCount);
+        impCount++;
+      }
+    }
+
     return {
       mode,
       t,
@@ -485,6 +648,7 @@ export function evaluate4DFrame(
       nodeStatus,
       linkStatus,
       shockwaveOrigins,
+      callouts,
       activeCount: activeSet.size + blockedSet.size,
       blockedGateIds,
     };
@@ -510,6 +674,7 @@ export function evaluate4DFrame(
       nodeStatus,
       linkStatus,
       shockwaveOrigins,
+      callouts: [],
       activeCount: 0,
       blockedGateIds: [],
     };
@@ -568,6 +733,37 @@ export function evaluate4DFrame(
     if (linkStatus.has(lid)) linkStatus.set(lid, 'path');
   }
 
+  const blastCallouts: Ontology4DCallout[] = [];
+  const blastSeen = new Set<string>();
+  const addBlastCallout = (
+    nodeId: string,
+    stepBadge: string,
+    tone: Ontology4DCallout['tone'],
+    priority: number,
+  ) => {
+    if (blastSeen.has(nodeId) || !graph.nodeById.has(nodeId)) return;
+    blastSeen.add(nodeId);
+    blastCallouts.push({ nodeId, stepBadge, tone, priority });
+  };
+
+  for (const gid of reachedBlocked) {
+    addBlastCallout(gid, '③ 게이트 차단!', 'blocked', 100);
+  }
+  addBlastCallout(blast.originNodeId, '① 유입', 'origin', 96);
+
+  if (maxHopReached >= 1) {
+    const hop1 = (blast.nodesByHop[1] ?? []).filter((id) => !blockedSet.has(id));
+    for (const id of hop1.slice(0, 2)) {
+      addBlastCallout(id, '② 확산', 'impacted', 86);
+    }
+  }
+  if (maxHopReached >= 2) {
+    const hop2 = (blast.nodesByHop[2] ?? []).filter((id) => !blockedSet.has(id));
+    if (hop2[0]) {
+      addBlastCallout(hop2[0], '② 연쇄 확산', 'impacted', 82);
+    }
+  }
+
   return {
     mode,
     t,
@@ -582,6 +778,7 @@ export function evaluate4DFrame(
     nodeStatus,
     linkStatus,
     shockwaveOrigins,
+    callouts: blastCallouts,
     activeCount: impactedSoFar + 1,
     blockedGateIds,
   };

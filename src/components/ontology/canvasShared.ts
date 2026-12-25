@@ -3,12 +3,19 @@ import type {
   CameraPresetId,
   LinkVisualStatus,
   NodeVisualStatus,
+  Ontology4DCallout,
+  OntologyCameraMode,
   OntologyFrameState,
   OntologyLink,
   OntologyNode,
+  OntologyQualityMode,
   Vec3,
 } from '../../types/ontology';
-import { CAMERA_PRESETS, type CameraPresetConfig } from '../../utils/ontologyGraph';
+import {
+  CAMERA_PRESETS,
+  type CameraPresetConfig,
+  computeExplodedY,
+} from '../../utils/ontologyGraph';
 
 export interface OntologyCanvasProps {
   nodes: OntologyNode[];
@@ -19,8 +26,15 @@ export interface OntologyCanvasProps {
   expandedParentId: string | null;
   cameraPreset: CameraPresetId;
   cameraRequestNonce: number;
+  cameraMode: OntologyCameraMode;
+  explodeFactor: number;
+  qualityMode: OntologyQualityMode;
+  showAllLinks: boolean;
+  hasActivePath: boolean;
+  hasActiveBlast: boolean;
   reducedMotion: boolean;
   onSelectNode: (nodeId: string) => void;
+  onClearSelection?: () => void;
   onHoverNode: (nodeId: string | null) => void;
   onWebGLFallback?: (reason: string) => void;
 }
@@ -34,7 +48,26 @@ export interface ProjectedLabel {
   status: NodeVisualStatus;
   isSelected: boolean;
   isHovered: boolean;
+  dimmed?: boolean;
   type: OntologyNode['type'];
+  priority: number;
+}
+
+export interface ProjectedRelationBadge {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  color: string;
+  priority: number;
+}
+
+export interface ProjectedCalloutPin {
+  nodeId: string;
+  stepBadge: string;
+  tone: Ontology4DCallout['tone'];
+  x: number;
+  y: number;
   priority: number;
 }
 
@@ -65,20 +98,74 @@ export function resolveLinkColor(link: OntologyLink, status: LinkVisualStatus): 
   return ONTOLOGY_LINK_META[link.type].color;
 }
 
-/** 카메라 프리셋 목표 좌표 계산 (`focus` 프리셋은 선택 노드를 중심으로 조준) */
+/** 카메라 프리셋 목표 좌표 계산 (`focus` 프리셋 및 층간 분해 배율 반영) */
 export function resolveCameraPreset(
   presetId: CameraPresetId,
   selectedNode: OntologyNode | undefined,
+  explodeFactor = 1.0,
 ): CameraPresetConfig {
   const base = CAMERA_PRESETS.find((p) => p.id === presetId) ?? CAMERA_PRESETS[0]!;
   if (presetId === 'focus' && selectedNode) {
     return {
       ...base,
-      target: { ...selectedNode.position },
-      distance: selectedNode.type === 'technology' ? 9.5 : 13.5,
+      target: {
+        x: selectedNode.position.x,
+        y: computeExplodedY(selectedNode.position.y, explodeFactor),
+        z: selectedNode.position.z,
+      },
+      distance: selectedNode.type === 'technology' ? 9.5 : 14.2,
     };
   }
-  return base;
+  const explodeDistScale = 1 + Math.max(0, explodeFactor - 1) * 0.44;
+  return {
+    ...base,
+    distance: Number((base.distance * explodeDistScale).toFixed(2)),
+    target: {
+      x: base.target.x,
+      y: computeExplodedY(base.target.y, explodeFactor),
+      z: base.target.z,
+    },
+  };
+}
+
+/** 관계 뱃지 / 4D 콜아웃 핀 2D 충돌 회피 유틸리티 */
+export function cullOverlappingBadges<
+  T extends { x: number; y: number; priority: number },
+>(
+  candidates: T[],
+  width: number,
+  height: number,
+  getSize: (item: T) => { w: number; h: number },
+  maxItems = 12,
+  occupiedBoxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [],
+): T[] {
+  const sorted = [...candidates].sort((a, b) => b.priority - a.priority);
+  const placed: T[] = [];
+  const boxes = [...occupiedBoxes];
+
+  for (const item of sorted) {
+    if (placed.length >= maxItems) break;
+    if (item.x < 34 || item.x > width - 34 || item.y < 26 || item.y > height - 28) continue;
+
+    const { w, h } = getSize(item);
+    const x1 = item.x - w / 2;
+    const y1 = item.y - h / 2;
+    const x2 = x1 + w;
+    const y2 = y1 + h;
+
+    let overlaps = false;
+    for (const box of boxes) {
+      if (!(x2 + 4 < box.x1 || x1 - 4 > box.x2 || y2 + 4 < box.y1 || y1 - 4 > box.y2)) {
+        overlaps = true;
+        break;
+      }
+    }
+    if (overlaps) continue;
+
+    placed.push(item);
+    boxes.push({ x1, y1, x2, y2 });
+  }
+  return placed;
 }
 
 /** 2D 화면 라벨 충돌 회피(Collision Culling): 높은 우선순위 라벨을 먼저 배치하고 겹치는 라벨을 숨긴다. */

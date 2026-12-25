@@ -5,15 +5,21 @@ import {
   buildExpandedOntologyGraph,
   buildSatelliteNodes,
   CORE_ONTOLOGY_GRAPH,
+  LIFECYCLE_AXIS_TICKS,
+  ONTOLOGY_LAYERS,
   resolveOntologyNodeTarget,
 } from '../src/data/ontology/buildOntologyGraph';
 import { EVOLUTION_PHASES, KINETIC_SCENARIOS } from '../src/data/ontology/scenarios';
 import type { OntologyLinkType, OntologyObjectType } from '../src/types/ontology';
 import {
+  clampExplodeFactor,
   computeBlastRadius,
+  computeExplodedY,
+  computeLinkVisibilityTier,
   computeShortestPath,
   evaluate4DFrame,
   filterOntologyGraph,
+  getLinkRelationBadgeLabel,
   reconcileExternalNodeSelection,
 } from '../src/utils/ontologyGraph';
 
@@ -294,6 +300,154 @@ describe('Palantir 3D/4D 통합 온톨로지 그래프·알고리즘·시나리�
     const blastFrame = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'blast', 90, { blastResult: blast });
     expect(blastFrame.nodeStatus.get('case:storage-ledger')).toBe('origin');
     expect(blastFrame.blockedGateIds).toContain('gate-sqlite-single-writer');
+  });
+
+  it('핵심 척추 링크(isBackbone), 3단계 Focus+Context 가시성, 층간 분해(1.0x~2.2x), 4D 콜아웃 핀을 정확히 산출한다', () => {
+    // 1. 핵심 척추 링크 수(20~32 범위) 검증
+    const backboneLinks = CORE_ONTOLOGY_GRAPH.links.filter((l) => l.isBackbone);
+    expect(backboneLinks.length).toBeGreaterThanOrEqual(20);
+    expect(backboneLinks.length).toBeLessThanOrEqual(32);
+
+    const nonBackboneLink = CORE_ONTOLOGY_GRAPH.links.find((l) => !l.isBackbone)!;
+    const backboneLink = backboneLinks[0]!;
+    expect(nonBackboneLink).toBeDefined();
+
+    // 2. computeLinkVisibilityTier: 기본(미선택) / 전체 링크 / 선택 1홉 / 최단경로 / 4D / 비활성
+    expect(
+      computeLinkVisibilityTier({
+        link: backboneLink,
+        linkStatus: 'normal',
+        focusNodeId: null,
+        showAllLinks: false,
+        mode: 'evolution',
+      }),
+    ).toBe('backbone');
+
+    expect(
+      computeLinkVisibilityTier({
+        link: nonBackboneLink,
+        linkStatus: 'normal',
+        focusNodeId: null,
+        showAllLinks: false,
+        mode: 'evolution',
+      }),
+    ).toBe('context');
+
+    expect(
+      computeLinkVisibilityTier({
+        link: nonBackboneLink,
+        linkStatus: 'normal',
+        focusNodeId: null,
+        showAllLinks: true,
+        mode: 'evolution',
+      }),
+    ).toBe('backbone');
+
+    expect(
+      computeLinkVisibilityTier({
+        link: nonBackboneLink,
+        linkStatus: 'normal',
+        focusNodeId: nonBackboneLink.source,
+        showAllLinks: false,
+        mode: 'evolution',
+      }),
+    ).toBe('active');
+
+    expect(
+      computeLinkVisibilityTier({
+        link: backboneLink,
+        linkStatus: 'normal',
+        focusNodeId: 'plane:R',
+        showAllLinks: false,
+        mode: 'evolution',
+      }),
+    ).toBe(
+      backboneLink.source === 'plane:R' || backboneLink.target === 'plane:R'
+        ? 'active'
+        : 'context',
+    );
+
+    expect(
+      computeLinkVisibilityTier({
+        link: nonBackboneLink,
+        linkStatus: 'path',
+        focusNodeId: null,
+        showAllLinks: false,
+        mode: 'evolution',
+        hasActivePath: true,
+      }),
+    ).toBe('active');
+
+    expect(
+      computeLinkVisibilityTier({
+        link: nonBackboneLink,
+        linkStatus: 'blocked',
+        focusNodeId: null,
+        showAllLinks: false,
+        mode: 'kinetic',
+      }),
+    ).toBe('active');
+
+    expect(
+      computeLinkVisibilityTier({
+        link: backboneLink,
+        linkStatus: 'inactive',
+        focusNodeId: null,
+        showAllLinks: true,
+        mode: 'evolution',
+      }),
+    ).toBe('hidden');
+
+    // 3. 층간 분해(computeExplodedY): 1.0x~2.2x 클램프, 단조 증가 및 5개 층 비겹침
+    expect(clampExplodeFactor(0.4)).toBe(1.0);
+    expect(clampExplodeFactor(3.5)).toBe(2.2);
+    expect(clampExplodeFactor(Number.NaN)).toBe(1.0);
+
+    for (const factor of [1.0, 1.4, 1.8, 2.2]) {
+      const ys = ONTOLOGY_LAYERS.map((l) => computeExplodedY(l.y, factor));
+      for (let i = 0; i < ys.length - 1; i++) {
+        // L5(상단) -> L1(하단) 순으로 엄격 감소하며 최소 3.2 * factor 이격 보장
+        expect(ys[i]! - ys[i + 1]!).toBeCloseTo(3.2 * factor, 3);
+      }
+    }
+    expect(computeExplodedY(6.4, 1.8)).toBeGreaterThan(computeExplodedY(6.4, 1.0));
+    expect(computeExplodedY(-6.4, 1.8)).toBeLessThan(computeExplodedY(-6.4, 1.0));
+
+    // 4. X축 생애주기 레일 6눈금 단조 증가 검증
+    expect(LIFECYCLE_AXIS_TICKS.map((t) => t.label)).toEqual([
+      '시작',
+      '설계',
+      '구현',
+      '테스트',
+      '배포',
+      '운영',
+    ]);
+    for (let i = 0; i < LIFECYCLE_AXIS_TICKS.length - 1; i++) {
+      expect(LIFECYCLE_AXIS_TICKS[i + 1]!.x).toBeGreaterThan(LIFECYCLE_AXIS_TICKS[i]!.x);
+    }
+
+    // 5. 한글 관계 뱃지 및 4D 단계 콜아웃 핀 생성 검증
+    expect(getLinkRelationBadgeLabel(backboneLink, 'blocked')).toBe('게이트 차단');
+    expect(getLinkRelationBadgeLabel(backboneLink, 'recovered')).toBe('완화·복구');
+
+    const evoFrame = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'evolution', 100);
+    expect(evoFrame.callouts).toEqual([]);
+
+    const kineticBlockFrame = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'kinetic', 62, {
+      scenarioId: 'sqlite-sigbus',
+    });
+    expect(kineticBlockFrame.callouts.some((c) => c.stepBadge.includes('게이트 차단'))).toBe(true);
+    expect(kineticBlockFrame.callouts.some((c) => c.tone === 'origin')).toBe(true);
+
+    const kineticRecoverFrame = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'kinetic', 92, {
+      scenarioId: 'sqlite-sigbus',
+    });
+    expect(kineticRecoverFrame.callouts.some((c) => c.stepBadge.includes('복구'))).toBe(true);
+
+    const blast = computeBlastRadius(CORE_ONTOLOGY_GRAPH, 'case:storage-ledger', 3);
+    const blastFrame = evaluate4DFrame(CORE_ONTOLOGY_GRAPH, 'blast', 90, { blastResult: blast });
+    expect(blastFrame.callouts.some((c) => c.tone === 'origin')).toBe(true);
+    expect(blastFrame.callouts.some((c) => c.tone === 'blocked')).toBe(true);
   });
 
   it('온톨로지 데이터·시나리오에 사적 IP·로컬 경로·시크릿·내부 도구명이 단 1건도 포함되지 않았다', () => {

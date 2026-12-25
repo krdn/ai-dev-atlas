@@ -34,6 +34,15 @@ export type CameraPresetId = 'matrix' | 'planes' | 'case-study' | 'gates' | 'foc
 /** 렌더러 엔진 모드 */
 export type OntologyRendererMode = 'webgl' | 'canvas25d';
 
+/** 카메라 투영 모드 (원근 3D / 직교 CAD) */
+export type OntologyCameraMode = 'perspective' | 'orthographic';
+
+/** 그래픽 품질 모드 (선택적 Bloom 고화질 / 표준 경량) */
+export type OntologyQualityMode = 'high' | 'standard';
+
+/** 3단계 Focus + Context 링크 가시성 계층 */
+export type LinkVisibilityTier = 'hidden' | 'context' | 'backbone' | 'active';
+
 /** 3D 공간 좌표 */
 export interface Vec3 {
   x: number;
@@ -78,6 +87,8 @@ export interface OntologyLink {
   label: string;
   /** 진화 타임라인 최초 활성화 단계 (1~6) */
   phase: number;
+  /** 기본 화면(미선택)에서 항상 선명하게 유지하는 핵심 구조 척추 링크 여부 */
+  isBackbone?: boolean;
 }
 
 /** 불변 온톨로지 그래프 구조 */
@@ -180,6 +191,14 @@ export type LinkVisualStatus =
   | 'recovered'
   | 'path';
 
+/** 4D 시뮬레이션 시 3D 노드 상단에 고정되는 단계 콜아웃 핀 */
+export interface Ontology4DCallout {
+  nodeId: string;
+  stepBadge: string;
+  tone: 'origin' | 'impacted' | 'blocked' | 'recovered';
+  priority: number;
+}
+
 /** WebGL 3D와 2.5D Canvas가 동일하게 소비하는 결정론적 4D 프레임 상태 */
 export interface OntologyFrameState {
   mode: Ontology4DMode;
@@ -192,6 +211,7 @@ export interface OntologyFrameState {
   nodeStatus: Map<string, NodeVisualStatus>;
   linkStatus: Map<string, LinkVisualStatus>;
   shockwaveOrigins: Array<{ nodeId: string; radius: number; color: string }>;
+  callouts: Ontology4DCallout[];
   activeCount: number;
   blockedGateIds: string[];
 }
