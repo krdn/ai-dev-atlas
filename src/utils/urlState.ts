@@ -113,5 +113,6 @@ export function buildSafeShareLink(
   if (!target || target.protocol === 'file:' || target.origin === 'null') {
     return { shareText: qs, isLocalFile: true };
   }
-  return { shareText: `${target.origin}${target.pathname}${qs}`, isLocalFile: false };
+  const pathname = target.pathname || '/';
+  return { shareText: `${target.origin}${pathname}${qs}`, isLocalFile: false };
 }

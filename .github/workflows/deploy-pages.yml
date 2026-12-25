@@ -1,0 +1,83 @@
+name: Deploy GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 의존성 설치
+        run: npm ci
+      - name: 검증 게이트 및 정적 프로덕션 빌드
+        run: npm run verify:data && npm run verify:weekly && npm run typecheck && npm run test && npm run build
+      - name: Pages 배포 산출물 준비 및 상대 경로·CNAME 검증
+        run: |
+          touch dist/.nojekyll
+          node -e "
+            const fs = require('fs');
+            const html = fs.readFileSync('dist/index.html', 'utf8');
+            if (!html.includes('./assets/')) {
+              console.error('dist/index.html must reference relative ./assets/ paths');
+              process.exit(1);
+            }
+            if (!fs.existsSync('dist/.nojekyll')) {
+              console.error('dist/.nojekyll must exist');
+              process.exit(1);
+            }
+            const cname = fs.readFileSync('dist/CNAME', 'utf8');
+            if (cname !== 'aidevatlas.krdn.net\n') {
+              console.error('dist/CNAME must equal aidevatlas.krdn.net with trailing newline, got:', JSON.stringify(cname));
+              process.exit(1);
+            }
+          "
+      - name: GitHub Pages 아티팩트 업로드
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - name: 빌드 요약 기록
+        if: always()
+        run: |
+          {
+            echo "### AI Dev Atlas Pages Build (${{ job.status }})"
+            echo "- 커스텀 도메인(CNAME): \`aidevatlas.krdn.net\`"
+            echo "- 재현 명령: \`npm run verify:data && npm run verify:weekly && npm run typecheck && npm run test && npm run build\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: GitHub Pages 배포
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: 배포 요약 기록
+        if: always()
+        run: |
+          {
+            echo "### AI Dev Atlas Pages Deploy (${{ job.status }})"
+            echo "- 배포 URL: ${{ steps.deployment.outputs.page_url }}"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -25,6 +25,7 @@ import {
   fetchRegisteredSource,
   isPrivateOrSpecialIp,
   readBodyCapped,
+  requestHttpsPinned,
 } from './weekly-refresh-net.mjs';
 
 export {
@@ -37,6 +38,7 @@ export {
   fetchRegisteredSource,
   isPrivateOrSpecialIp,
   readBodyCapped,
+  requestHttpsPinned,
 };
 
 const __filename = fileURLToPath(import.meta.url);

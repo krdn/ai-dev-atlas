@@ -60,6 +60,11 @@ async function main() {
       name="description"
       content="AI로 소프트웨어를 시작·조사·설계·개발·테스트·배포·운영하는 전체 기술 지형을 목표·선행 지식·실패 원인·검증 증거로 연결한 한국어 인터랙티브 학습 지도"
     />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Cpath d='M14 44L32 18l18 26' stroke='%2338bdf8' stroke-width='6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Ccircle cx='32' cy='18' r='6' fill='%23f8fafc'/%3E%3Ccircle cx='14' cy='44' r='5' fill='%2338bdf8'/%3E%3Ccircle cx='50' cy='44' r='5' fill='%23818cf8'/%3E%3C/svg%3E"
+    />
     <title>AI Dev Atlas — AI 소프트웨어 개발 환승 학습 지도</title>
     <style>${safeCss}</style>
   </head>

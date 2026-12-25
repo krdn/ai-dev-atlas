@@ -1,11 +1,15 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import https from 'node:https';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
+import type { TLSSocket } from 'node:tls';
 import zlib from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   assertPublicDns,
   fetchRegisteredSource,
@@ -565,7 +569,7 @@ describe('주간 갱신기 네트워크·리다이렉트 보안 하드닝 및 CL
       '192.0.0.1',
       '192.0.2.10',
       '192.88.99.1',
-      '192.168.0.5',
+      '192.168.1.1',
       '192.168.255.255',
       '198.18.0.1',
       '198.19.255.255',
@@ -617,12 +621,24 @@ describe('주간 갱신기 네트워크·리다이렉트 보안 하드닝 및 CL
       '64:ff9b:1:abcd::1',
       '100::1',
       '100::ffff:ffff:ffff:ffff',
+      // RFC 5180 Benchmarking (2001:2::/48) 시작·중간·끝 경계
+      '2001:2::',
+      '2001:2:0:1234::1',
+      '2001:2:0:ffff:ffff:ffff:ffff:ffff',
       '2001:db8::1',
       '2001:0db8:85a3::8a2e:0370:7334',
       '2001::1',
       '2001:0000:4136:e378:8000:63bf:3fff:fdd2',
       '2002:7f00:0001::1',
       '2002:5db8:d822::1',
+      // RFC 9637 Documentation (3fff::/20) 시작·중간·끝 경계
+      '3fff::',
+      '3fff:800::1',
+      '3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff',
+      // RFC 9602 SRv6 SIDs (5f00::/16) 시작·중간·끝 경계
+      '5f00::',
+      '5f00:abcd:1234::1',
+      '5f00:ffff:ffff:ffff:ffff:ffff:ffff:ffff',
       'fc00::1',
       'fd12:3456:789a::1',
       'fe80::1',
@@ -639,13 +655,19 @@ describe('주간 갱신기 네트워크·리다이렉트 보안 하드닝 및 CL
       expect(isPrivateOrSpecialIp(ip), `차단되어야 할 IPv6/비정상 입력: ${ip}`).toBe(true);
     }
 
-    // IPv6 공인 글로벌 유니캐스트
+    // IPv6 공인 글로벌 유니캐스트 (신규 차단 대역 인접 공인 경계 포함)
     const publicIpv6 = [
       '2606:4700:4700::1111',
       '2001:4860:4860::8888',
       '2606:2800:220:1:248:1893:25c8:1946',
       '2a04:4e42::561',
       '100:0:0:1::1', // 100::/64 바깥
+      '2001:1:ffff:ffff:ffff:ffff:ffff:ffff', // 2001:2::/48 바로 아래
+      '2001:2:1::', // 2001:2::/48 바로 위
+      '3ffe:ffff:ffff:ffff:ffff:ffff:ffff:ffff', // 3fff::/20 바로 아래
+      '3fff:1000::', // 3fff::/20 바로 위
+      '5eff:ffff:ffff:ffff:ffff:ffff:ffff:ffff', // 5f00::/16 바로 아래
+      '5f01::', // 5f00::/16 바로 위
     ];
     for (const ip of publicIpv6) {
       expect(isPrivateOrSpecialIp(ip), `허용되어야 할 공인 IPv6: ${ip}`).toBe(false);
@@ -1183,5 +1205,759 @@ describe('주간 갱신기 네트워크·리다이렉트 보안 하드닝 및 CL
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
+  });
+
+  it('동일 호스트 비표준 포트(:8443 등) URL·리다이렉트를 invalid_source(exit 1, 기준선 보존)로 차단하고 기본 포트(:443/생략)만 허용한다', async () => {
+    const portSrc: SourceRecord = {
+      id: 'src-port-check',
+      category: 'platform',
+      organization: 'Example Docs',
+      title: 'Example Official Guide',
+      url: 'https://docs.example.com/a',
+      verificationStatus: 'verified',
+      lastVerifiedAt: '2026-12-24',
+      verificationNote: '포트 경계 테스트',
+      impactedStationIds: ['backend'],
+    };
+
+    // 1) 초기 등록 URL 및 리다이렉트 후보 URL 포트 판정
+    expect(isValidOfficialHttpsUrl('https://docs.example.com/a')).toBe(true);
+    expect(isValidOfficialHttpsUrl('https://docs.example.com:443/a')).toBe(true);
+    expect(isValidOfficialHttpsUrl('https://docs.example.com:8443/a')).toBe(false);
+    expect(isValidOfficialHttpsUrl('https://docs.example.com:8080/a')).toBe(false);
+    expect(isValidOfficialHttpsUrl('https://docs.example.com:4443/a')).toBe(false);
+
+    expect(isAllowedRedirectUrl(portSrc, 'https://docs.example.com/b')).toBe(true);
+    expect(isAllowedRedirectUrl(portSrc, 'https://docs.example.com:443/b')).toBe(true);
+    expect(isAllowedRedirectUrl(portSrc, 'https://docs.example.com:8443/b')).toBe(false);
+    expect(
+      isAllowedRedirectUrl(
+        { url: 'https://doi.org/10.1145/1', allowedRedirectHosts: ['dl.acm.org'] },
+        'https://dl.acm.org:8443/doi/10.1145/1',
+      ),
+    ).toBe(false);
+
+    // 2) 기본 포트(:443 명시) 리다이렉트는 정상 통과
+    const defaultPortProbe = await fetchRegisteredSource(
+      portSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 2000,
+        lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+        requestFn: createMockHttpsRequest(
+          [
+            {
+              statusCode: 302,
+              headers: { location: 'https://docs.example.com:443/b' },
+            },
+            {
+              statusCode: 200,
+              headers: { 'content-type': 'text/html' },
+              bodyChunks: ['<html><head><title>Port 443 OK</title></head><body>Safe</body></html>'],
+            },
+          ],
+          [],
+        ),
+      },
+    );
+    expect(defaultPortProbe.ok).toBe(true);
+    expect(defaultPortProbe.finalUrl).toBe('https://docs.example.com/b');
+
+    // 3) 동일 호스트 비표준 포트 리다이렉트(https://docs.example.com/a -> https://docs.example.com:8443/b) 즉시 차단
+    let requestCallCount = 0;
+    const baseMockReq = createMockHttpsRequest(
+      [
+        {
+          statusCode: 302,
+          headers: { location: 'https://docs.example.com:8443/b' },
+        },
+        {
+          statusCode: 200,
+          bodyChunks: ['should never be requested'],
+        },
+      ],
+      [],
+    );
+    const badPortProbe = await fetchRegisteredSource(
+      portSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 2000,
+        lookupFn: async () => [{ address: '93.184.216.34', family: 4 }],
+        requestFn: (opts, cb) => {
+          requestCallCount += 1;
+          return baseMockReq(opts, cb);
+        },
+      },
+    );
+    expect(badPortProbe.ok).toBe(false);
+    expect(requestCallCount).toBe(1); // 2차 소켓 요청 0회
+    expect(badPortProbe.redirectChain).toEqual(['https://docs.example.com:8443/b']);
+    expect(badPortProbe.finalUrl).toBe('https://docs.example.com:8443/b');
+
+    const evalBadPort = evaluateWeeklyRefresh({
+      checkedAt: '2026-12-28T00:00:00Z',
+      currentSources: [portSrc],
+      previousFingerprints: { [portSrc.id]: 'sha256:prev-port' },
+      probes: [badPortProbe],
+      goals: ATLAS_DATA.goals,
+    });
+    expect(evalBadPort.summary.invalidSource).toBe(1);
+    expect(evalBadPort.preserveExistingData).toBe(true);
+    expect(evalBadPort.canCreateDraftPr).toBe(false);
+
+    // 4) CLI 실행 시 동일 호스트 비표준 포트 리다이렉트가 invalid_source로 exit 1 종료하고 기존 기준선을 100% 보존
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-port-guard-'));
+    try {
+      const portFixtureFile = path.join(tmpDir, 'port-fixture.json');
+      const baselineFile = path.join(tmpDir, 'baseline.json');
+      const baselineBytes = Buffer.from(
+        '{"fingerprints":{"src-port-check":"sha256:keep-baseline"}}\n',
+        'utf8',
+      );
+      fs.writeFileSync(baselineFile, baselineBytes);
+      fs.writeFileSync(
+        portFixtureFile,
+        JSON.stringify({
+          checkedAt: '2026-12-28T00:00:00Z',
+          currentSources: [portSrc],
+          previousFingerprints: { [portSrc.id]: 'sha256:keep-baseline' },
+          probes: [badPortProbe],
+        }),
+        'utf8',
+      );
+
+      let cliExitCode = 0;
+      let stdoutText = '';
+      try {
+        execFileSync(
+          process.execPath,
+          [
+            cliScriptPath,
+            '--fixture',
+            portFixtureFile,
+            '--bootstrap',
+            '--out-baseline',
+            baselineFile,
+          ],
+          { stdio: 'pipe' },
+        );
+      } catch (err) {
+        const execErr = err as { status?: number; stdout?: Buffer };
+        cliExitCode = execErr.status ?? 1;
+        stdoutText = execErr.stdout ? execErr.stdout.toString('utf8') : '';
+      }
+      expect(cliExitCode).toBe(1);
+      const parsedReport = JSON.parse(stdoutText);
+      expect(parsedReport.summary.invalidSource).toBe(1);
+      expect(parsedReport.preserveExistingData).toBe(true);
+      expect(Buffer.compare(fs.readFileSync(baselineFile), baselineBytes)).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('응답하지 않는 DNS 조회(lookupFn)가 --timeout-ms 예산 내에 중단되고 프로세스 크래시 없이 fetch_failed로 격리된다', async () => {
+    const healthySrc: SourceRecord = {
+      id: 'src-dns-healthy',
+      category: 'platform',
+      organization: 'Healthy Org',
+      title: 'Healthy Docs',
+      url: 'https://healthy.example.com/docs',
+      verificationStatus: 'verified',
+      lastVerifiedAt: '2026-12-24',
+      verificationNote: '정상 출처',
+      impactedStationIds: ['frontend'],
+    };
+    const hangingDnsSrc: SourceRecord = {
+      id: 'src-dns-hang',
+      category: 'platform',
+      organization: 'Slow DNS Org',
+      title: 'Slow DNS Docs',
+      url: 'https://hang-dns.example.com/docs',
+      verificationStatus: 'verified',
+      lastVerifiedAt: '2026-12-24',
+      verificationNote: 'DNS 무응답 테스트',
+      impactedStationIds: ['backend'],
+    };
+
+    const neverResolvingLookup = () => new Promise<Array<{ address: string; family: number }>>(() => {});
+
+    // 1) assertPublicDns 단독 타임아웃 바인딩 확인
+    const dnsStart = Date.now();
+    await expect(
+      assertPublicDns('hang-dns.example.com', {
+        lookupFn: neverResolvingLookup,
+        timeoutMs: 60,
+      }),
+    ).rejects.toThrow(/DNS 조회 시간 초과/);
+    expect(Date.now() - dnsStart).toBeLessThan(600);
+
+    // 2) fetchRegisteredSource에서 무응답 DNS 조회가 짧은 timeoutMs(70ms) 내에 중단되고 소켓 연결 없이 ok=false로 격리
+    let socketRequested = false;
+    const fetchStart = Date.now();
+    const dnsTimeoutProbe = await fetchRegisteredSource(
+      hangingDnsSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 70,
+        lookupFn: neverResolvingLookup,
+        requestFn: () => {
+          socketRequested = true;
+          throw new Error('DNS 타임아웃 시 소켓 요청이 실행되면 안 됩니다');
+        },
+      },
+    );
+    const elapsedMs = Date.now() - fetchStart;
+    expect(elapsedMs).toBeGreaterThanOrEqual(50);
+    expect(elapsedMs).toBeLessThan(600);
+    expect(socketRequested).toBe(false);
+    expect(dnsTimeoutProbe.ok).toBe(false);
+    expect(dnsTimeoutProbe.error).toMatch(/DNS 조회 시간 초과/);
+
+    // 3) 다중 홉 리다이렉트 시 앞선 홉에서 소비한 시간을 제외한 잔여 예산이 2차 DNS 조회에도 강제됨
+    const multiHopStart = Date.now();
+    const multiHopTimeoutProbe = await fetchRegisteredSource(
+      hangingDnsSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 90,
+        lookupFn: async (host: string) => {
+          if (host === 'hang-dns.example.com') {
+            await new Promise((r) => setTimeout(r, 40));
+            return [{ address: '93.184.216.34', family: 4 }];
+          }
+          return neverResolvingLookup();
+        },
+        requestFn: createMockHttpsRequest(
+          [
+            {
+              statusCode: 302,
+              headers: { location: 'https://www.hang-dns.example.com/docs' },
+            },
+          ],
+          [],
+        ),
+      },
+    );
+    expect(Date.now() - multiHopStart).toBeLessThan(600);
+    expect(multiHopTimeoutProbe.ok).toBe(false);
+    expect(multiHopTimeoutProbe.error).toMatch(/시간 초과/);
+
+    // 4) 정상 출처와 함께 평가할 때 개별 fetch_failed로 격리되고 exit 1 + 기준선 100% 보존으로 귀결
+    const healthyFp = 'sha256:healthy-fp-001';
+    const healthyProbe: SourceProbeResult = {
+      sourceId: healthySrc.id,
+      url: healthySrc.url,
+      ok: true,
+      httpStatus: 200,
+      finalUrl: healthySrc.url,
+      redirectChain: [],
+      fingerprint: healthyFp,
+    };
+
+    const report = evaluateWeeklyRefresh({
+      checkedAt: '2026-12-28T00:00:00Z',
+      currentSources: [healthySrc, hangingDnsSrc],
+      previousFingerprints: {
+        [healthySrc.id]: healthyFp,
+        [hangingDnsSrc.id]: 'sha256:prev-hang-fp',
+      },
+      probes: [healthyProbe, dnsTimeoutProbe],
+      goals: ATLAS_DATA.goals,
+    });
+    expect(report.summary.unchanged).toBe(1);
+    expect(report.summary.fetchFailed).toBe(1);
+    expect(report.preserveExistingData).toBe(true);
+    expect(report.canCreateDraftPr).toBe(false);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-dns-timeout-'));
+    try {
+      const fixtureFile = path.join(tmpDir, 'dns-timeout-fixture.json');
+      const baselineFile = path.join(tmpDir, 'baseline.json');
+      const originalBaseline = Buffer.from(
+        JSON.stringify({
+          fingerprints: {
+            [healthySrc.id]: healthyFp,
+            [hangingDnsSrc.id]: 'sha256:prev-hang-fp',
+          },
+        }) + '\n',
+        'utf8',
+      );
+      fs.writeFileSync(baselineFile, originalBaseline);
+      fs.writeFileSync(
+        fixtureFile,
+        JSON.stringify({
+          checkedAt: '2026-12-28T00:00:00Z',
+          currentSources: [healthySrc, hangingDnsSrc],
+          previousFingerprints: {
+            [healthySrc.id]: healthyFp,
+            [hangingDnsSrc.id]: 'sha256:prev-hang-fp',
+          },
+          probes: [healthyProbe, dnsTimeoutProbe],
+        }),
+        'utf8',
+      );
+
+      let exitCode = 0;
+      let stdoutText = '';
+      try {
+        execFileSync(
+          process.execPath,
+          [cliScriptPath, '--fixture', fixtureFile, '--bootstrap', '--out-baseline', baselineFile],
+          { stdio: 'pipe' },
+        );
+      } catch (err) {
+        const execErr = err as { status?: number; stdout?: Buffer };
+        exitCode = execErr.status ?? 1;
+        stdoutText = execErr.stdout ? execErr.stdout.toString('utf8') : '';
+      }
+      expect(exitCode).toBe(1);
+      const cliReport = JSON.parse(stdoutText);
+      expect(cliReport.summary.fetchFailed).toBe(1);
+      expect(cliReport.preserveExistingData).toBe(true);
+      expect(Buffer.compare(fs.readFileSync(baselineFile), originalBaseline)).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('실제 Node https.request 스택 + 로컬 임시 TLS 서버(127.0.0.1:0) 오프라인 통합 테스트', () => {
+  let tlsTmpDir = '';
+  let caCertPem: Buffer;
+  let tlsServer: https.Server;
+  let serverPort = 0;
+
+  const observedSniList: Array<string | null> = [];
+  const observedTlsRemotePorts: number[] = [];
+  const requestsPerSocket = new WeakMap<object, number>();
+  let maxRequestsOnAnySingleSocket = 0;
+  const pathHitCounts = new Map<string, number>();
+
+  beforeAll(async () => {
+    tlsTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-local-tls-'));
+    const caKeyPath = path.join(tlsTmpDir, 'ca.key');
+    const caCertPath = path.join(tlsTmpDir, 'ca.crt');
+    const serverKeyPath = path.join(tlsTmpDir, 'server.key');
+    const serverCsrPath = path.join(tlsTmpDir, 'server.csr');
+    const serverCertPath = path.join(tlsTmpDir, 'server.crt');
+    const extPath = path.join(tlsTmpDir, 'server-ext.cnf');
+
+    // 런타임 임시 디렉터리에서 테스트 전용 CA + SAN(docs.example.test) 리프 인증서 생성 (커밋 파일 0개)
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        caKeyPath,
+        '-out',
+        caCertPath,
+        '-days',
+        '1',
+        '-subj',
+        '/CN=Atlas Ephemeral Test Root CA',
+        '-addext',
+        'basicConstraints=critical,CA:TRUE',
+        '-addext',
+        'keyUsage=critical,keyCertSign,cRLSign',
+      ],
+      { stdio: 'pipe' },
+    );
+
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-keyout',
+        serverKeyPath,
+        '-out',
+        serverCsrPath,
+        '-subj',
+        '/CN=docs.example.test',
+      ],
+      { stdio: 'pipe' },
+    );
+
+    fs.writeFileSync(
+      extPath,
+      [
+        'basicConstraints=CA:FALSE',
+        'keyUsage=critical,digitalSignature,keyEncipherment',
+        'extendedKeyUsage=serverAuth',
+        'subjectAltName=DNS:docs.example.test',
+      ].join('\n') + '\n',
+      'utf8',
+    );
+
+    execFileSync(
+      'openssl',
+      [
+        'x509',
+        '-req',
+        '-in',
+        serverCsrPath,
+        '-CA',
+        caCertPath,
+        '-CAkey',
+        caKeyPath,
+        '-CAcreateserial',
+        '-out',
+        serverCertPath,
+        '-days',
+        '1',
+        '-sha256',
+        '-extfile',
+        extPath,
+      ],
+      { stdio: 'pipe' },
+    );
+
+    caCertPem = fs.readFileSync(caCertPath);
+    const serverKeyPem = fs.readFileSync(serverKeyPath);
+    const serverCertPem = fs.readFileSync(serverCertPath);
+
+    tlsServer = https.createServer(
+      {
+        key: serverKeyPem,
+        cert: serverCertPem,
+        SNICallback: (servername, cb) => {
+          observedSniList.push(servername || null);
+          cb(null, undefined);
+        },
+      },
+      (req, res) => {
+        const urlPath = req.url ?? '/';
+        pathHitCounts.set(urlPath, (pathHitCounts.get(urlPath) ?? 0) + 1);
+        const nextCount = (requestsPerSocket.get(req.socket) ?? 0) + 1;
+        requestsPerSocket.set(req.socket, nextCount);
+        if (nextCount > maxRequestsOnAnySingleSocket) {
+          maxRequestsOnAnySingleSocket = nextCount;
+        }
+
+      if (urlPath === '/guide') {
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          Connection: 'keep-alive',
+        });
+        res.end(
+          '<html><head><title>Real TLS Guide</title></head><body>Verified pinned HTTPS body</body></html>',
+        );
+        return;
+      }
+
+      if (urlPath === '/redirect-external') {
+        res.writeHead(302, {
+          Location: 'https://docs.grok.com/hijacked',
+          Connection: 'keep-alive',
+        });
+        res.end();
+        return;
+      }
+
+      if (urlPath === '/redirect-bad-port') {
+        res.writeHead(302, {
+          Location: 'https://docs.example.test:8443/internal-admin',
+          Connection: 'keep-alive',
+        });
+        res.end();
+        return;
+      }
+
+      if (urlPath === '/redirect-same-host') {
+        res.writeHead(302, {
+          Location: 'https://docs.example.test/guide',
+          Connection: 'keep-alive',
+          'Keep-Alive': 'timeout=60, max=100',
+        });
+        res.end();
+        return;
+      }
+
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<html><head><title>Fallback</title></head><body>Fallback</body></html>');
+    });
+
+    tlsServer.on('secureConnection', (tlsSocket: TLSSocket) => {
+      if (typeof tlsSocket.remotePort === 'number') {
+        observedTlsRemotePorts.push(tlsSocket.remotePort);
+      }
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      tlsServer.once('error', reject);
+      tlsServer.listen(0, '127.0.0.1', () => resolve());
+    });
+    serverPort = (tlsServer.address() as AddressInfo).port;
+  });
+
+  afterAll(async () => {
+    if (tlsServer) {
+      await new Promise<void>((resolve) => tlsServer.close(() => resolve()));
+    }
+    if (tlsTmpDir && fs.existsSync(tlsTmpDir)) {
+      fs.rmSync(tlsTmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('테스트 전용 TLS/IP DI 훅은 CLI 인자(parseArgs)로 절대 노출되지 않으며 프로덕션 기본값은 사설 IP를 차단한다', () => {
+    for (const forbiddenCliArg of [
+      ['--live', '--tls-ca', '/tmp/ca.crt'],
+      ['--live', '--connect-port', '8443'],
+      ['--live', '--allow-private-ip'],
+      ['--live', '--is-blocked-ip', 'noop'],
+    ]) {
+      expect(() => parseArgs(forbiddenCliArg)).toThrow(/알 수 없는 옵션/);
+    }
+    expect(isPrivateOrSpecialIp('127.0.0.1')).toBe(true);
+  });
+
+  it('1) 정상 TLS + 단일 DNS 피닝: 실제 https.request에서 lookupFn 1회 호출·SNI·인증서 검증 통과 후 지문을 반환한다', async () => {
+    const src: SourceRecord = {
+      id: 'src-real-tls-ok',
+      category: 'platform',
+      organization: 'Example Test',
+      title: 'Real TLS Guide',
+      url: 'https://docs.example.test/guide',
+      verificationStatus: 'verified',
+      lastVerifiedAt: '2026-12-24',
+      verificationNote: '실제 TLS 통합 테스트',
+      impactedStationIds: ['security'],
+    };
+
+    observedSniList.length = 0;
+    let dnsCallCount = 0;
+    const pinnedLoopbackLookup = async (hostname: string) => {
+      dnsCallCount += 1;
+      expect(hostname).toBe('docs.example.test');
+      if (dnsCallCount > 1) {
+        return [{ address: '169.254.169.254', family: 4 }];
+      }
+      return [{ address: '127.0.0.1', family: 4 }];
+    };
+
+    // 신뢰 CA 미주입 시 실제 rejectUnauthorized: true에 의해 자체서명 인증서가 거부됨을 먼저 확인
+    const untrustedProbe = await fetchRegisteredSource(
+      src,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 3000,
+        lookupFn: async () => [{ address: '127.0.0.1', family: 4 }],
+        isBlockedIpFn: (ip) => (ip === '127.0.0.1' ? false : isPrivateOrSpecialIp(ip)),
+        connectPort: serverPort,
+      },
+    );
+    expect(untrustedProbe.ok).toBe(false);
+
+    // 임시 CA 주입 + 일치하는 SAN(docs.example.test) 호스트명으로 실제 TLS 핸드셰이크 및 지문 검증
+    const probe = await fetchRegisteredSource(
+      src,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 3000,
+        lookupFn: pinnedLoopbackLookup,
+        isBlockedIpFn: (ip) => (ip === '127.0.0.1' ? false : isPrivateOrSpecialIp(ip)),
+        tlsCa: caCertPem,
+        connectPort: serverPort,
+      },
+    );
+
+    expect(probe.ok).toBe(true);
+    expect(dnsCallCount).toBe(1); // 2차 DNS 재해석 0회
+    expect(observedSniList).toContain('docs.example.test');
+    expect(probe.httpStatus).toBe(200);
+    expect(probe.title).toBe('Real TLS Guide');
+
+    const expectedSemantic = extractSemanticDocumentText(
+      '<html><head><title>Real TLS Guide</title></head><body>Verified pinned HTTPS body</body></html>',
+    );
+    const expectedFp =
+      'sha256:' +
+      crypto.createHash('sha256').update(expectedSemantic.normalizedText, 'utf8').digest('hex');
+    expect(probe.fingerprint).toBe(expectedFp);
+  });
+
+  it('2) SNI/인증서 불일치 거부: 인증서 SAN(docs.example.test)과 다른 호스트명 요청 시 실제 TLS 핸드셰이크가 거부된다', async () => {
+    const mismatchSrc: SourceRecord = {
+      id: 'src-real-tls-sni-mismatch',
+      category: 'platform',
+      organization: 'Mismatch Test',
+      title: 'Mismatch Host',
+      url: 'https://wrong-host.example.test/guide',
+      verificationStatus: 'verified',
+      lastVerifiedAt: '2026-12-24',
+      verificationNote: 'SNI 불일치 통합 테스트',
+      impactedStationIds: ['security'],
+    };
+
+    observedSniList.length = 0;
+    const probe = await fetchRegisteredSource(
+      mismatchSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 3000,
+        lookupFn: async () => [{ address: '127.0.0.1', family: 4 }],
+        isBlockedIpFn: (ip) => (ip === '127.0.0.1' ? false : isPrivateOrSpecialIp(ip)),
+        tlsCa: caCertPem,
+        connectPort: serverPort,
+      },
+    );
+
+    expect(probe.ok).toBe(false);
+    expect(observedSniList).toContain('wrong-host.example.test');
+    expect(probe.error).toMatch(/ERR_TLS_CERT_ALTNAME_INVALID|altnames|certificate/i);
+  });
+
+  it('3) 소켓 remoteAddress 재검증 차단: DNS 1차 통과 후 실제 연결 소켓의 remoteAddress가 차단 IP로 판정되면 HTTP 응답 전에 즉시 파괴된다', async () => {
+    const socketGuardSrc: SourceRecord = {
+      id: 'src-real-tls-socket-guard',
+      category: 'platform',
+      organization: 'Socket Guard Test',
+      title: 'Socket Guard',
+      url: 'https://docs.example.test/blocked-on-socket',
+      verificationStatus: 'verified',
+      lastVerifiedAt: '2026-12-24',
+      verificationNote: '소켓 remoteAddress 재검증 테스트',
+      impactedStationIds: ['security'],
+    };
+
+    pathHitCounts.set('/blocked-on-socket', 0);
+    let ipCheckCallCount = 0;
+    const probe = await fetchRegisteredSource(
+      socketGuardSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 3000,
+        lookupFn: async () => [{ address: '127.0.0.1', family: 4 }],
+        // 1차 assertPublicDns에서는 허용, 이후 실제 소켓 connect/secureConnect의 remoteAddress 재검증에서 차단 판정
+        isBlockedIpFn: (ip) => {
+          if (ip !== '127.0.0.1') return isPrivateOrSpecialIp(ip);
+          ipCheckCallCount += 1;
+          return ipCheckCallCount > 1;
+        },
+        tlsCa: caCertPem,
+        connectPort: serverPort,
+      },
+    );
+
+    expect(probe.ok).toBe(false);
+    expect(probe.error).toMatch(/소켓 원격 IP 재검증 차단/);
+    // HTTP 요청/응답이 교환되기 전에 소켓이 즉시 파괴되었으므로 서버 HTTP 핸들러 도달 횟수는 0
+    expect(pathHitCounts.get('/blocked-on-socket') ?? 0).toBe(0);
+  });
+
+  it('4) 실제 302 리다이렉트 차단 및 agent: false 커넥션 격리: 타 도메인·비표준 포트 302를 2차 소켓 전에 차단하고 매 요청 독립 소켓을 사용한다', async () => {
+    const testIpAllowLoopback = (ip: string) =>
+      ip === '127.0.0.1' ? false : isPrivateOrSpecialIp(ip);
+
+    // 4-a) 무관 외부 도메인(https://docs.grok.com/...) 302 리다이렉트 시 2차 DNS/소켓 전에 즉시 차단 -> invalid_source
+    const extRedirectSrc: SourceRecord = {
+      id: 'src-real-tls-302-external',
+      category: 'platform',
+      organization: 'Redirect Test',
+      title: 'External 302',
+      url: 'https://docs.example.test/redirect-external',
+      verificationStatus: 'verified',
+      lastVerifiedAt: '2026-12-24',
+      verificationNote: '외부 도메인 302 차단 테스트',
+      impactedStationIds: ['security'],
+    };
+
+    const queriedHostsExt: string[] = [];
+    const beforeExtTlsCount = observedTlsRemotePorts.length;
+    const extProbe = await fetchRegisteredSource(
+      extRedirectSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 3000,
+        lookupFn: async (host: string) => {
+          queriedHostsExt.push(host);
+          return [{ address: '127.0.0.1', family: 4 }];
+        },
+        isBlockedIpFn: testIpAllowLoopback,
+        tlsCa: caCertPem,
+        connectPort: serverPort,
+      },
+    );
+
+    expect(extProbe.ok).toBe(false);
+    expect(queriedHostsExt).toEqual(['docs.example.test']);
+    expect(observedTlsRemotePorts.length - beforeExtTlsCount).toBe(1); // 2차 소켓 연결 0회
+    const extEval = evaluateWeeklyRefresh({
+      checkedAt: '2026-12-28T00:00:00Z',
+      currentSources: [extRedirectSrc],
+      previousFingerprints: { [extRedirectSrc.id]: 'sha256:prev' },
+      probes: [extProbe],
+      goals: ATLAS_DATA.goals,
+    });
+    expect(extEval.summary.invalidSource).toBe(1);
+    expect(extEval.preserveExistingData).toBe(true);
+
+    // 4-b) 동일 호스트 비표준 포트(https://docs.example.test:8443/...) 302 리다이렉트 시 2차 소켓 전에 즉시 차단 -> invalid_source
+    const portRedirectSrc: SourceRecord = {
+      ...extRedirectSrc,
+      id: 'src-real-tls-302-bad-port',
+      url: 'https://docs.example.test/redirect-bad-port',
+    };
+
+    const beforePortTlsCount = observedTlsRemotePorts.length;
+    const portProbe = await fetchRegisteredSource(
+      portRedirectSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 3000,
+        lookupFn: async () => [{ address: '127.0.0.1', family: 4 }],
+        isBlockedIpFn: testIpAllowLoopback,
+        tlsCa: caCertPem,
+        connectPort: serverPort,
+      },
+    );
+
+    expect(portProbe.ok).toBe(false);
+    expect(observedTlsRemotePorts.length - beforePortTlsCount).toBe(1); // 2차 소켓 연결 0회
+    expect(portProbe.finalUrl).toBe('https://docs.example.test:8443/internal-admin');
+    const portEval = evaluateWeeklyRefresh({
+      checkedAt: '2026-12-28T00:00:00Z',
+      currentSources: [portRedirectSrc],
+      previousFingerprints: { [portRedirectSrc.id]: 'sha256:prev' },
+      probes: [portProbe],
+      goals: ATLAS_DATA.goals,
+    });
+    expect(portEval.summary.invalidSource).toBe(1);
+    expect(portEval.preserveExistingData).toBe(true);
+
+    // 4-c) 정당한 동일 호스트 302 리다이렉트(/redirect-same-host -> /guide)에서 서버가 Connection: keep-alive를 응답해도
+    //      agent: false에 의해 각 홉이 별도의 독립 TCP/TLS 소켓(서로 다른 클라이언트 remotePort)을 사용함을 검증
+    const sameHostRedirectSrc: SourceRecord = {
+      ...extRedirectSrc,
+      id: 'src-real-tls-302-isolated-sockets',
+      url: 'https://docs.example.test/redirect-same-host',
+    };
+
+    observedTlsRemotePorts.length = 0;
+    const isolatedProbe = await fetchRegisteredSource(
+      sameHostRedirectSrc,
+      { isValidOfficialHttpsUrl, isAllowedRedirectUrl, extractSemanticDocumentText },
+      {
+        timeoutMs: 3000,
+        lookupFn: async () => [{ address: '127.0.0.1', family: 4 }],
+        isBlockedIpFn: testIpAllowLoopback,
+        tlsCa: caCertPem,
+        connectPort: serverPort,
+      },
+    );
+
+    expect(isolatedProbe.ok).toBe(true);
+    expect(isolatedProbe.finalUrl).toBe('https://docs.example.test/guide');
+    expect(observedTlsRemotePorts).toHaveLength(2);
+    expect(new Set(observedTlsRemotePorts).size).toBe(2); // keep-alive 소켓 풀링 재사용 0회
+    expect(maxRequestsOnAnySingleSocket).toBe(1); // 단일 TLS 소켓당 최대 HTTP 요청 수 1건 보장
   });
 });

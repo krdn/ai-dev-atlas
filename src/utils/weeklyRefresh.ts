@@ -171,10 +171,15 @@ const COMMON_CC_SECOND_LEVEL_LABELS = new Set<string>([
   'me',
 ]);
 
+/** HTTPS 프로토콜 및 기본 포트(443 또는 포트 생략)만 허용하는지 검사한다. */
+function isDefaultHttpsPort(parsed: URL): boolean {
+  return parsed.protocol === 'https:' && (parsed.port === '' || parsed.port === '443');
+}
+
 export function isValidOfficialHttpsUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:') return false;
+    if (!isDefaultHttpsPort(parsed)) return false;
     if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase();
     if (
@@ -243,8 +248,14 @@ export function isAllowedRedirectUrl(
     return false;
   }
 
-  const originHost = new URL(sourceUrl).hostname.toLowerCase();
-  const candidateHost = new URL(candidateUrl).hostname.toLowerCase();
+  const originParsed = new URL(sourceUrl);
+  const candidateParsed = new URL(candidateUrl);
+  if (!isDefaultHttpsPort(originParsed) || !isDefaultHttpsPort(candidateParsed)) {
+    return false;
+  }
+
+  const originHost = originParsed.hostname.toLowerCase();
+  const candidateHost = candidateParsed.hostname.toLowerCase();
 
   if (Array.isArray(allowedRedirectHosts) && allowedRedirectHosts.length > 0) {
     const matchedWhitelist = allowedRedirectHosts.some(

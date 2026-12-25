@@ -37,13 +37,18 @@ jobs:
             }
             fs.unlinkSync('/tmp/ci-ai-dev-atlas-standalone.html');
           "
-      - name: 빌드 결과 상대 경로 검증
+      - name: 빌드 결과 상대 경로 및 CNAME 검증
         run: |
           node -e "
             const fs = require('fs');
             const html = fs.readFileSync('dist/index.html', 'utf8');
             if (!html.includes('./assets/')) {
               console.error('dist/index.html must reference relative ./assets/ paths for subpath deployment');
+              process.exit(1);
+            }
+            const cname = fs.readFileSync('dist/CNAME', 'utf8');
+            if (cname !== 'aidevatlas.krdn.net\n') {
+              console.error('dist/CNAME must equal aidevatlas.krdn.net with trailing newline');
               process.exit(1);
             }
           "
