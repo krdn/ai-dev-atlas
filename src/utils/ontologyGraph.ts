@@ -1,3 +1,4 @@
+import { resolveOntologyNodeTarget } from '../data/ontology/buildOntologyGraph';
 import { EVOLUTION_PHASES, KINETIC_SCENARIO_BY_ID, KINETIC_SCENARIOS } from '../data/ontology/scenarios';
 import type {
   BlastRadiusResult,
@@ -294,6 +295,37 @@ export function filterOntologyGraph(
 export function clampTimeT(raw: number): number {
   if (!Number.isFinite(raw)) return 0;
   return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
+/**
+ * 외부 URL(`initialNodeId`) 변경을 워크벤치 선택·위성 펼침 상태에 안전하게 반영한다.
+ * 1) 워크벤치 자신이 `onSyncUrlState`로 내보낸 자기 되먹임은 무시한다.
+ * 2) 이미 현재 활성 그래프(현재 펼친 위성 포함)에 존재하는 노드라면 기존 `expandedParentId`를 덮어쓰지 않는다.
+ * 3) 아직 그래프에 없는 외부 딥링크 위성(예: 기술 사전 → 온톨로지)일 때만 기본 부모 노드를 펼친다.
+ */
+export function reconcileExternalNodeSelection(params: {
+  incomingNodeId: string | undefined;
+  lastSyncedNodeId: string | null;
+  activeGraph: OntologyGraph;
+  currentExpandedParentId: string | null;
+}): { nextSelectedNodeId: string; nextExpandedParentId: string | null } | null {
+  const { incomingNodeId, lastSyncedNodeId, activeGraph, currentExpandedParentId } = params;
+  if (!incomingNodeId) return null;
+  if (incomingNodeId === lastSyncedNodeId) return null;
+
+  if (activeGraph.nodeById.has(incomingNodeId)) {
+    return {
+      nextSelectedNodeId: incomingNodeId,
+      nextExpandedParentId: currentExpandedParentId,
+    };
+  }
+
+  const resolved = resolveOntologyNodeTarget(incomingNodeId);
+  if (!resolved) return null;
+  return {
+    nextSelectedNodeId: resolved.nodeId,
+    nextExpandedParentId: resolved.expandParentId ?? currentExpandedParentId,
+  };
 }
 
 /**

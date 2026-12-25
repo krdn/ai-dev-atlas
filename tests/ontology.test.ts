@@ -14,6 +14,7 @@ import {
   computeShortestPath,
   evaluate4DFrame,
   filterOntologyGraph,
+  reconcileExternalNodeSelection,
 } from '../src/utils/ontologyGraph';
 
 describe('Palantir 3D/4D 통합 온톨로지 그래프·알고리즘·시나리오 무결성', () => {
@@ -108,6 +109,43 @@ describe('Palantir 3D/4D 통합 온톨로지 그래프·알고리즘·시나리�
     const expanded = buildExpandedOntologyGraph('data-storage', CORE_ONTOLOGY_GRAPH);
     expect(expanded.nodes.length).toBeGreaterThan(34);
     expect(expanded.nodeById.has('tech:sqlite')).toBe(true);
+  });
+
+  it('회귀(M1): 하드 게이트 위성 펼침 후 기술 위성 선택·URL 되먹임 시 위성 펼침 부모가 바뀌지 않는다', () => {
+    const gateParentId = 'gate-sqlite-single-writer';
+    const expandedGateGraph = buildExpandedOntologyGraph(gateParentId, CORE_ONTOLOGY_GRAPH);
+    expect(expandedGateGraph.nodeById.get('tech:idempotency')?.parentNodeId).toBe(gateParentId);
+
+    // 1) 자신이 onSyncUrlState로 내보낸 자기 되먹임은 무시(null 반환)
+    const selfFeedback = reconcileExternalNodeSelection({
+      incomingNodeId: 'tech:idempotency',
+      lastSyncedNodeId: 'tech:idempotency',
+      activeGraph: expandedGateGraph,
+      currentExpandedParentId: gateParentId,
+    });
+    expect(selfFeedback).toBeNull();
+
+    // 2) 외부 URL로 들어오더라도 이미 현재 활성 그래프에 존재하는 위성이면 기존 부모를 덮어쓰지 않음
+    const alreadyInActiveGraph = reconcileExternalNodeSelection({
+      incomingNodeId: 'tech:idempotency',
+      lastSyncedNodeId: 'gate-sqlite-single-writer',
+      activeGraph: expandedGateGraph,
+      currentExpandedParentId: gateParentId,
+    });
+    expect(alreadyInActiveGraph).toEqual({
+      nextSelectedNodeId: 'tech:idempotency',
+      nextExpandedParentId: gateParentId,
+    });
+
+    // 3) 현재 그래프에 없는 외부 기술 딥링크(예: 기술 사전 → playwright)만 해당 기술의 기본 부모 역을 펼침
+    const externalDeepLink = reconcileExternalNodeSelection({
+      incomingNodeId: 'tech:playwright',
+      lastSyncedNodeId: 'gate-sqlite-single-writer',
+      activeGraph: expandedGateGraph,
+      currentExpandedParentId: gateParentId,
+    });
+    expect(externalDeepLink?.nextSelectedNodeId).toBe('tech:playwright');
+    expect(externalDeepLink?.nextExpandedParentId).toBe('testing-qa');
   });
 
   it('computeBlastRadius가 1~3홉 파급과 하드 게이트(SafetyGate) 차단을 정확히 산출한다', () => {
@@ -212,6 +250,12 @@ describe('Palantir 3D/4D 통합 온톨로지 그래프·알고리즘·시나리�
       'external-api-burst',
     ]);
 
+    const coreEdgePairSet = new Set<string>();
+    for (const link of CORE_ONTOLOGY_GRAPH.links) {
+      coreEdgePairSet.add(`${link.source}::${link.target}`);
+      coreEdgePairSet.add(`${link.target}::${link.source}`);
+    }
+
     for (const sc of KINETIC_SCENARIOS) {
       expect(CORE_ONTOLOGY_GRAPH.nodeById.has(sc.originNodeId), `${sc.id} origin`).toBe(true);
       expect(sc.stages).toHaveLength(4);
@@ -233,6 +277,10 @@ describe('Palantir 3D/4D 통합 온톨로지 그래프·알고리즘·시나리�
         for (const [a, b] of st.impactedEdgePairs) {
           expect(CORE_ONTOLOGY_GRAPH.nodeById.has(a), `${sc.id} edge src ${a}`).toBe(true);
           expect(CORE_ONTOLOGY_GRAPH.nodeById.has(b), `${sc.id} edge dst ${b}`).toBe(true);
+          expect(
+            coreEdgePairSet.has(`${a}::${b}`),
+            `${sc.id} stage ${st.stage} impactedEdgePair가 실제 그래프 링크에 존재해야 함: ${a} <-> ${b}`,
+          ).toBe(true);
         }
       }
 

@@ -18,5 +18,5 @@
   - 공개 저장소 비식별화 원칙: 사설 IP·로컬 절대 경로·자격증명·실계좌 수치·내부 전용 도구명 0건(자동 회귀 테스트 강제)
   - 주간 출처 갱신·보안 가드레일·GitHub Pages 배포/롤백 절차는 [OPERATIONS.md](OPERATIONS.md)에 정의
 - 완료/미완료: Palantir 3계층 온톨로지 데이터·이중 4D 시간 엔진(진화 6단계 · Kinetic 4시나리오 · 자유 노드 BFS 영향 반경 · 최단 경로)·WebGL 3D 지연 로딩 렌더러·2.5D 폴백 캔버스·전술 HUD 워크벤치·URL/file:// 딥링크·기존 뷰 양방향 점프·단위/무결성 테스트·실브라우저 검증 완료 / 독립 리뷰 및 소유자 승인 대기(Draft PR 유지)
-- 검증 근거: `npm run verify:data && npm run verify:weekly && npm run typecheck && npm test && npm run build && npm run build:standalone` (4파일 39건 통과), `npm audit --omit=dev` 취약점 0건, 메인 번들 `three` 0바이트 분리·단일 HTML 경량화 확인, 실브라우저 1440px/390px/320px 및 `file://` 가로 넘침 0px·콘솔/페이지 오류 0건·전체 인터랙션 실측 통과, 실제 사람 사용자 시험 `NOT_RUN`
+- 검증 근거: `npm run verify:data && npm run verify:weekly && npm run typecheck && npm test && npm run build && npm run build:standalone` (4파일 40건 통과), `npm audit --omit=dev` 취약점 0건, 메인 번들 `three` 0바이트 분리·단일 HTML 경량화 확인, 실브라우저 1440px/390px/320px 및 `file://` 가로 넘침 0px·콘솔/경고/페이지 오류 0건·전체 인터랙션 및 1R 감사 보완 실측 통과, 실제 사람 사용자 시험 `NOT_RUN`
 - 다음 행동: Draft PR 원격 CI 통과 확인 후 독립 리뷰 및 소유자 최종 승인 대기

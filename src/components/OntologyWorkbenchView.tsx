@@ -32,6 +32,7 @@ import {
   computeShortestPath,
   evaluate4DFrame,
   filterOntologyGraph,
+  reconcileExternalNodeSelection,
 } from '../utils/ontologyGraph';
 import { Fallback25DOntologyCanvas } from './ontology/Fallback25DOntologyCanvas';
 
@@ -179,27 +180,61 @@ export function OntologyWorkbenchView({
       : false,
   );
 
-  // 외부 URL 상태가 바뀌어 들어온 경우 반영
+  // 확장된 온톨로지 그래프 (핵심 34 + 선택 부모 노드의 동적 위성)
+  const activeGraph = useMemo(
+    () => buildExpandedOntologyGraph(expandedParentId, CORE_ONTOLOGY_GRAPH),
+    [expandedParentId],
+  );
+  const activeGraphRef = useRef(activeGraph);
+  activeGraphRef.current = activeGraph;
+  const expandedParentIdRef = useRef(expandedParentId);
+  expandedParentIdRef.current = expandedParentId;
+
+  // 자신이 onSyncUrlState로 내보낸 마지막 URL 페이로드를 추적해 자기 되먹임을 차단한다.
+  const lastSyncedRef = useRef<{
+    sig: string;
+    nodeId: string | null;
+    mode: Ontology4DMode | null;
+    scenarioId: string | undefined;
+    t: number | undefined;
+  }>({
+    sig: '',
+    nodeId: initialResolved?.nodeId ?? null,
+    mode: initialMode ?? null,
+    scenarioId: initialScenarioId,
+    t: initialT !== undefined ? clampTimeT(initialT) : undefined,
+  });
+
+  // 외부 URL 상태가 실제로 바뀌어 들어온 경우에만 반영 (자기 되먹임 및 활성 위성 부모 덮어쓰기 방지)
   useEffect(() => {
-    if (!initialNodeId) return;
-    const resolved = resolveOntologyNodeTarget(initialNodeId);
-    if (!resolved) return;
-    setSelectedNodeId(resolved.nodeId);
-    if (resolved.expandParentId) {
-      setExpandedParentId(resolved.expandParentId);
+    const next = reconcileExternalNodeSelection({
+      incomingNodeId: initialNodeId,
+      lastSyncedNodeId: lastSyncedRef.current.nodeId,
+      activeGraph: activeGraphRef.current,
+      currentExpandedParentId: expandedParentIdRef.current,
+    });
+    if (!next) return;
+    setSelectedNodeId(next.nextSelectedNodeId);
+    if (next.nextExpandedParentId !== expandedParentIdRef.current) {
+      setExpandedParentId(next.nextExpandedParentId);
     }
   }, [initialNodeId]);
 
   useEffect(() => {
-    if (initialMode) setMode(initialMode);
+    if (!initialMode || initialMode === lastSyncedRef.current.mode) return;
+    setMode(initialMode);
   }, [initialMode]);
 
   useEffect(() => {
-    if (initialScenarioId) setScenarioId(initialScenarioId);
+    if (!initialScenarioId || initialScenarioId === lastSyncedRef.current.scenarioId) return;
+    setScenarioId(initialScenarioId);
   }, [initialScenarioId]);
 
   useEffect(() => {
-    if (initialT !== undefined) setT(clampTimeT(initialT));
+    if (initialT === undefined) return;
+    const clamped = clampTimeT(initialT);
+    if (clamped === lastSyncedRef.current.t) return;
+    setT(clamped);
   }, [initialT]);
 
   // prefers-reduced-motion 감지
@@ -240,26 +275,27 @@ export function OntologyWorkbenchView({
     return () => window.clearInterval(timer);
   }, [isPlaying, playbackSpeed, reducedMotion]);
 
-  // URL 상태 동기화 (디바운스 없이 경량 반영, 재생 중 과도한 replaceState 방지를 위해 t는 정수 스냅)
-  const lastSyncRef = useRef('');
+  // URL 상태 동기화: 자동 재생 중에는 t 동기화를 보류하고, 일시정지·수동 조작·노드/모드/시나리오 변경 시에만 반영한다.
   useEffect(() => {
-    const roundedT = Math.round(t);
-    const sig = `${selectedNodeId}|${mode}|${scenarioId}|${roundedT}`;
-    if (sig === lastSyncRef.current) return;
-    lastSyncRef.current = sig;
+    const effectiveScenario = mode === 'kinetic' ? scenarioId : undefined;
+    const effectiveT = isPlaying ? lastSyncedRef.current.t : Math.round(t);
+    const sig = `${selectedNodeId}|${mode}|${effectiveScenario ?? ''}|${effectiveT ?? ''}`;
+    if (sig === lastSyncedRef.current.sig) return;
+
+    lastSyncedRef.current = {
+      sig,
+      nodeId: selectedNodeId,
+      mode,
+      scenarioId: effectiveScenario,
+      t: effectiveT,
+    };
     onSyncUrlState({
       ontologyNodeId: selectedNodeId,
       ontologyMode: mode,
-      ontologyScenarioId: mode === 'kinetic' ? scenarioId : undefined,
-      ontologyT: roundedT,
+      ontologyScenarioId: effectiveScenario,
+      ontologyT: effectiveT,
     });
-  }, [selectedNodeId, mode, scenarioId, t, onSyncUrlState]);
-
-  // 확장된 온톨로지 그래프 (핵심 34 + 선택 부모 노드의 동적 위성)
-  const activeGraph = useMemo(
-    () => buildExpandedOntologyGraph(expandedParentId, CORE_ONTOLOGY_GRAPH),
-    [expandedParentId],
-  );
+  }, [selectedNodeId, mode, scenarioId, t, isPlaying, onSyncUrlState]);
 
   // 필터 적용
   const { visibleNodes, visibleLinks } = useMemo(
@@ -1055,8 +1091,12 @@ export function OntologyWorkbenchView({
           </div>
         )}
 
-        {/* 현재 시점 T 해설 배너 */}
-        <div className="onto-narrative-banner" role="status" aria-live="polite">
+        {/* 현재 시점 T 해설 배너 (자동 재생 중에는 스크린리더 과낭독 방지를 위해 aria-live="off") */}
+        <div
+          className="onto-narrative-banner"
+          role={isPlaying ? undefined : 'status'}
+          aria-live={isPlaying ? 'off' : 'polite'}
+        >
           <div className="onto-narrative-top">
             <span className="onto-time-badge">T = {t}%</span>
             <strong className="onto-narrative-title">{frameState.bannerTitle}</strong>

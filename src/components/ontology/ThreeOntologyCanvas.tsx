@@ -168,13 +168,20 @@ export default function ThreeOntologyCanvas({
     particleColors: Float32Array | null;
     particleLinks: LinkVisualRecord[];
     sharedGeoms: THREE.BufferGeometry[];
+    sharedGeomSet: Set<THREE.BufferGeometry>;
   } | null>(null);
 
-  const disposeGroupResources = (group: THREE.Group) => {
+  const disposeGroupResources = (
+    group: THREE.Group,
+    sharedGeomSet?: Set<THREE.BufferGeometry>,
+  ) => {
     group.traverse((obj) => {
       if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.Points) {
-        if (obj.geometry && !obj.userData.sharedGeom) {
-          obj.geometry.dispose();
+        const geom = obj.geometry;
+        const isShared =
+          Boolean(geom?.userData?.shared) || (geom ? Boolean(sharedGeomSet?.has(geom)) : false);
+        if (geom && !isShared) {
+          geom.dispose();
         }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) {
@@ -282,7 +289,7 @@ export default function ThreeOntologyCanvas({
     const planeEdgesGeom = new THREE.EdgesGeometry(planeBoxGeom);
     const techGeom = new THREE.SphereGeometry(0.36, 16, 12);
     const shockRingGeom = new THREE.RingGeometry(0.92, 1.0, 36);
-    for (const g of [
+    const sharedGeoms: THREE.BufferGeometry[] = [
       stationGeom,
       caseGeom,
       gateGeom,
@@ -291,8 +298,9 @@ export default function ThreeOntologyCanvas({
       planeEdgesGeom,
       techGeom,
       shockRingGeom,
-    ]) {
-      g.userData = { sharedGeom: true };
+    ];
+    for (const g of sharedGeoms) {
+      g.userData = { shared: true };
     }
 
     sceneBundleRef.current = {
@@ -309,16 +317,8 @@ export default function ThreeOntologyCanvas({
       particlePositions: null,
       particleColors: null,
       particleLinks: [],
-      sharedGeoms: [
-        stationGeom,
-        caseGeom,
-        gateGeom,
-        gateRingGeom,
-        planeBoxGeom,
-        planeEdgesGeom,
-        techGeom,
-        shockRingGeom,
-      ],
+      sharedGeoms,
+      sharedGeomSet: new Set(sharedGeoms),
     };
 
     const raycaster = new THREE.Raycaster();
@@ -384,6 +384,15 @@ export default function ThreeOntologyCanvas({
       }
     };
 
+    const onPointerCancelOrLeave = () => {
+      pointerRef.current.dragging = false;
+      pointerRef.current.panning = false;
+      pointerRef.current.moved = false;
+      if (stateRef.current.hoveredNodeId !== null) {
+        stateRef.current.onHoverNode(null);
+      }
+    };
+
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       orbitRef.current.goalDistance = Math.max(
@@ -395,6 +404,8 @@ export default function ThreeOntologyCanvas({
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     renderer.domElement.addEventListener('pointermove', onPointerMove);
     renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointerleave', onPointerCancelOrLeave);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancelOrLeave);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
 
     const resize = () => {
@@ -646,10 +657,13 @@ export default function ThreeOntologyCanvas({
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointerleave', onPointerCancelOrLeave);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancelOrLeave);
       renderer.domElement.removeEventListener('wheel', onWheel);
 
-      disposeGroupResources(graphGroup);
-      disposeGroupResources(shockwaveGroup);
+      const sharedSet = sceneBundleRef.current?.sharedGeomSet;
+      disposeGroupResources(graphGroup, sharedSet);
+      disposeGroupResources(shockwaveGroup, sharedSet);
       disposeGroupResources(staticGridGroup);
       for (const g of sceneBundleRef.current?.sharedGeoms ?? []) {
         g.dispose();
@@ -668,7 +682,7 @@ export default function ThreeOntologyCanvas({
     const bundle = sceneBundleRef.current;
     if (!bundle) return;
 
-    disposeGroupResources(bundle.graphGroup);
+    disposeGroupResources(bundle.graphGroup, bundle.sharedGeomSet);
     bundle.nodeRecords.clear();
     bundle.linkRecords = [];
     bundle.hitMeshes = [];

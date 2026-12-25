@@ -30,6 +30,28 @@ interface OrbitState {
   goalTarget: Vec3;
 }
 
+/** ctx.roundRect 미지원 구형 브라우저에서도 안전하게 둥근 사각형 경로를 그린다. */
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, w, h, r);
+    return;
+  }
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
 /** 3D 월드 좌표를 카메라 구면 오빗 좌표계로 원근 투영한다. */
 function project3D(
   p: Vec3,
@@ -565,7 +587,7 @@ export function Fallback25DOntologyCanvas({
         ctx.lineWidth = lbl.isSelected ? 1.5 : 1;
 
         ctx.beginPath();
-        ctx.roundRect(bx, by, boxW, boxH, 6);
+        traceRoundedRect(ctx, bx, by, boxW, boxH, 6);
         ctx.fill();
         ctx.stroke();
 
@@ -583,10 +605,18 @@ export function Fallback25DOntologyCanvas({
       rafId = window.requestAnimationFrame(drawFrame);
     };
 
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const orbit = orbitRef.current;
+      orbit.goalDistance = Math.max(9, Math.min(54, orbit.goalDistance + e.deltaY * 0.02));
+    };
+    canvas.addEventListener('wheel', onNativeWheel, { passive: false });
+
     rafId = window.requestAnimationFrame(drawFrame);
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      canvas.removeEventListener('wheel', onNativeWheel);
       ro?.disconnect();
     };
   }, []);
@@ -661,12 +691,15 @@ export function Fallback25DOntologyCanvas({
         }}
         onPointerLeave={() => {
           pointerStateRef.current.dragging = false;
+          pointerStateRef.current.panning = false;
+          pointerStateRef.current.moved = false;
           if (hoveredNodeId !== null) onHoverNode(null);
         }}
-        onWheel={(e) => {
-          e.preventDefault();
-          const orbit = orbitRef.current;
-          orbit.goalDistance = Math.max(9, Math.min(54, orbit.goalDistance + e.deltaY * 0.02));
+        onPointerCancel={() => {
+          pointerStateRef.current.dragging = false;
+          pointerStateRef.current.panning = false;
+          pointerStateRef.current.moved = false;
+          if (hoveredNodeId !== null) onHoverNode(null);
         }}
       />
     </div>
