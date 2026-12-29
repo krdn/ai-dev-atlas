@@ -105,17 +105,20 @@ npm run build:standalone -- --out /tmp/ai-dev-atlas-standalone-check.html
 ### 배포 워크플로 구조 (`.github/workflows/deploy-pages.yml`)
 
 - **실행 조건**: `main` 브랜치 `push` 및 수동 `workflow_dispatch`에서만 트리거되며, `pull_request` 이벤트에서는 절대 실행되지 않는다. 또한 `deploy` 잡에 `if: github.ref == 'refs/heads/main'` 조건을 두어 `workflow_dispatch`가 타 브랜치에서 수동 실행되더라도 실제 Pages 배포는 차단한다.
-- **동시성 보호**: `concurrency: { group: pages, cancel-in-progress: false }`로 진행 중인 배포가 도중에 취소되지 않게 보호한다.
-- **최소 권한 분리 (`ubuntu-latest` 전용, 시크릿 미주입)**:
-  - `build` 잡 (`permissions: contents: read`): `actions/checkout@v4`(`persist-credentials: false`) 및 `npm ci` 후 결정적 검증 게이트(`verify:data`, `verify:weekly`, `typecheck`, `test`, `build`)를 선행 실행하고, `dist/.nojekyll` 생성 및 `dist/index.html`(`./assets/` 상대 경로)·`dist/CNAME`(`aidevatlas.krdn.net`) 검증을 통과한 뒤 `actions/upload-pages-artifact@v3`로 아티팩트를 업로드한다(`contents: read` 최소 권한 잡에서 `getPages()` HTTP 403을 유발할 수 있는 `actions/configure-pages`는 사용하지 않는다).
-  - `deploy` 잡 (`if: github.ref == 'refs/heads/main'`, `needs: build`, `permissions: { pages: write, id-token: write }`, `environment: github-pages`): `actions/deploy-pages@v4`로 업로드된 정적 아티팩트만 게시한다(`--live` 외부 크롤러 미실행).
+- **동시성 보호 (`deploy` 잡 범위 한정)**: 워크플로 최상위가 아닌 **`deploy` 잡 범위**에만 `concurrency`를 두고(`group: ${{ github.ref == 'refs/heads/main' && 'pages' || format('pages-non-main-{0}', github.run_id) }}`, `cancel-in-progress: false`), 비-`main` 브랜치의 수동 `workflow_dispatch` 빌드 검증 실행이 `main` 배포 동시성 큐(`pages`)를 점유하거나 가로막지 않도록 분리하면서 진행 중인 `main` 배포가 도중에 취소되지 않게 보호한다.
+- **액션 커밋 SHA 고정 및 최소 권한 분리 (`ubuntu-latest` 전용, 시크릿 미주입)**:
+  - `.github/workflows/deploy-pages.yml`과 `.github/workflows/ci.yml`의 모든 GitHub Actions 참조(`actions/checkout`, `actions/setup-node`, `actions/upload-pages-artifact`, `actions/deploy-pages`)는 가변 메이저 태그 대신 검증된 40자 커밋 SHA와 버전 주석(`# vX.Y.Z`, Node 24 런타임 기준)으로 고정해 공급망 변조 위험을 차단하고 Dependabot의 SHA 갱신을 지원한다.
+  - `build` 잡 (`permissions: contents: read`): SHA 고정 `actions/checkout` (`v7.0.1`, `persist-credentials: false`) 및 `actions/setup-node` (`v7.2.0`)로 `npm ci` 후 결정적 검증 게이트(`verify:data`, `verify:weekly`, `typecheck`, `test`, `build`)를 선행 실행하고, `dist/.nojekyll` 생성 및 `dist/index.html`(`./assets/` 상대 경로)·`dist/CNAME`(`aidevatlas.krdn.net`) 검증을 통과한 뒤 SHA 고정 `actions/upload-pages-artifact` (`v5.0.1`, `include-hidden-files: true`로 `dist/.nojekyll`을 포함하고 `.git`/`.github`은 계속 제외)로 아티팩트를 업로드한다(`contents: read` 최소 권한 잡에서 `getPages()` HTTP 403을 유발할 수 있는 `actions/configure-pages`는 사용하지 않는다).
+  - `deploy` 잡 (`if: github.ref == 'refs/heads/main'`, `needs: build`, `permissions: { pages: write, id-token: write }`, `concurrency` 잡 한정, `environment: github-pages`): SHA 고정 `actions/deploy-pages` (`v5.0.1`)로 업로드된 정적 아티팩트만 게시한다(`--live` 외부 크롤러 미실행).
 
 ### GitHub Pages 설정 및 Cloudflare DNS(`krdn.net`) 연결 절차
 
 GitHub Actions 커스텀 워크플로(`upload-pages-artifact` → `deploy-pages`) 배포에서는 빌드 산출물 내 `dist/CNAME` 파일만으로 GitHub Pages의 커스텀 도메인이 자동 바인딩되지 않는다. 서브도메인 탈취(subdomain takeover)를 막고 안전하게 공개를 활성화하기 위해 반드시 **DNS `CNAME` 등록 전**에 아래 순서로 설정한다.
 
+> **첫 `main` 병합 시 Pages Source 선설정 유의사항**: `.github/workflows/deploy-pages.yml`을 `main`에 **처음 병합하기 전**에 저장소 `Settings → Pages → Build and deployment`의 Source가 **GitHub Actions**로 설정되어 있어야 한다. Source가 미설정(또는 레거시 브랜치 배포) 상태인 채로 첫 `main` 병합이 일어나면 `push`로 자동 실행된 `Deploy GitHub Pages` 워크플로의 `deploy` 잡(`actions/deploy-pages`)이 Pages 사이트 미활성화 오류(예: `Get Pages site failed` / HTTP 404)로 실패할 수 있다. 이 경우 저장소 `Settings → Pages`에서 Source를 **GitHub Actions**로 먼저 전환한 뒤, Actions 탭에서 `main` 브랜치 기준으로 `workflow_dispatch`를 수동 재실행해 첫 배포를 완료한다.
+
 1. **TXT 도메인 소유권 사전 검증 (서브도메인 탈취 방지 필수 단계)**: GitHub 계정/조직 `Settings → Pages → Verified domains`에서 `aidevatlas.krdn.net`(또는 상위 `krdn.net`) 소유권 검증용 TXT 레코드(`_github-pages-challenge-...`)를 발급받아 Cloudflare DNS에 먼저 등록하고 검증 완료 상태를 확인한다.
-2. **GitHub `Settings → Pages` 소스 및 커스텀 도메인 선행 바인딩 (`DNS CNAME` 등록 전 수행)**: 저장소 `Settings → Pages → Build and deployment`의 Source를 **GitHub Actions**로 설정하고, 같은 화면의 **Custom domain** 항목에 `aidevatlas.krdn.net`을 먼저 입력·저장해 이 저장소에 도메인을 선점 바인딩한다.
+2. **GitHub `Settings → Pages` 소스 및 커스텀 도메인 선행 바인딩 (`DNS CNAME` 등록 전 및 첫 `main` 병합 전 수행)**: 저장소 `Settings → Pages → Build and deployment`의 Source를 **GitHub Actions**로 설정하고, 같은 화면의 **Custom domain** 항목에 `aidevatlas.krdn.net`을 먼저 입력·저장해 이 저장소에 도메인을 선점 바인딩한다.
 3. **Cloudflare `CNAME` 레코드 등록**: 저장소 바인딩 직후 `krdn.net` 영역에 `CNAME` 레코드 `aidevatlas` → `krdn.github.io`를 추가한다. GitHub Pages의 Let's Encrypt 초기 TLS 인증서 발급과 주기적 자동 갱신이 프록시 간섭 없이 완료되도록 프록시 상태는 **DNS only (회색 구름)** 로 설정하는 것을 권장한다.
 4. **첫 `main` 배포 확인 및 HTTPS 강제**: `main` 배포와 TLS 인증서 발급이 완료되면 저장소 `Settings → Pages`에서 **Enforce HTTPS(HTTPS 강제)** 옵션을 활성화한다.
 
@@ -125,4 +128,7 @@ GitHub Actions 커스텀 워크플로(`upload-pages-artifact` → `deploy-pages`
 - **롤백(`git revert`, 병합 방식별 구분)**: `main`에 반영된 변경에서 화면·데이터 회귀가 발견되면 강제 푸시(`git push --force`)를 사용하지 않고 병합 커밋 유형에 맞춰 되돌림 커밋 PR을 생성한다.
   - **스쿼시 병합 커밋(단일 부모)** 인 경우: `git revert <squash-sha>`
   - **일반 병합 커밋(2부모 merge commit)** 인 경우: `git revert -m 1 <merge-sha>` (또는 GitHub PR 화면의 **Revert** 버튼 사용)
+  - **리베이스 병합(Rebase and merge, 다중 선형 커밋)** 인 경우: 하나의 PR이 여러 선형 커밋으로 `main`에 반영되므로 마지막 커밋 1개만 되돌리면 부분 롤백이 남는다. 먼저 `git log --oneline <oldest>^..<newest>`로 해당 PR이 유입한 가장 오래된 커밋(`<oldest>`)부터 최신 커밋(`<newest>`)까지의 범위를 확인한 뒤 전체 범위를 역순으로 되돌린다.
+    - 커밋별 되돌림 이력을 유지할 때: `git revert <oldest>^..<newest>`
+    - 단일 롤백 커밋으로 묶어 PR을 올릴 때: `git revert --no-commit <oldest>^..<newest> && git commit -m "revert: <롤백 요약>"`
   - 되돌림 PR이 CI를 통과해 `main`에 병합되면 `deploy-pages.yml`이 검증 게이트를 거쳐 직전 정상 정적 번들로 자동 재배포한다.
