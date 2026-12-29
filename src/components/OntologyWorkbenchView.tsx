@@ -72,7 +72,10 @@ function detectWebGLAvailable(): boolean {
   try {
     const c = document.createElement('canvas');
     const gl = c.getContext('webgl2') || c.getContext('webgl');
-    return Boolean(gl);
+    if (!gl) return false;
+    // 임시 탐색 컨텍스트를 즉시 반환해 브라우저 WebGL 컨텍스트 한도 누적 방지(PM-06)
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return true;
   } catch {
     return false;
   }
@@ -471,6 +474,12 @@ export function OntologyWorkbenchView({
   const effectiveRenderer: OntologyRendererMode =
     canUseWebGL && rendererMode === 'webgl' ? 'webgl' : 'canvas25d';
 
+  const canvasAriaLabel = `5층 AI 소프트웨어 아키텍처 ${
+    effectiveRenderer === 'webgl' ? 'WebGL 3D' : '2.5D 경량'
+  } 온톨로지 뷰포트 (${cameraMode === 'orthographic' ? '직교 CAD' : '원근'}, 객체 ${
+    visibleNodes.length
+  }개${selectedNode ? `, 선택: ${selectedNode.shortLabel}` : ''})`;
+
   const canvasProps = {
     nodes: visibleNodes,
     links: visibleLinks,
@@ -487,6 +496,8 @@ export function OntologyWorkbenchView({
     hasActivePath: Boolean(shortestPathResult?.found),
     hasActiveBlast: mode === 'blast' && Boolean(blastResult && blastResult.totalImpactedCount > 0),
     reducedMotion,
+    canvasAriaLabel,
+    canvasDescribedBy: 'ontology-canvas-a11y-desc ontology-controls-hint ontology-mobile-scroll-hint',
     onSelectNode: (id: string) => handleSelectNode(id, false),
     onClearSelection: () => setSelectedNodeId(null),
     onHoverNode: setHoveredNodeId,
@@ -735,21 +746,49 @@ export function OntologyWorkbenchView({
       {/* 중앙 3D/4D 캔버스 + 우측 Palantir Object Explorer 인스펙터 */}
       <div className="ontology-stage-grid">
         <div className="ontology-viewport-card">
-          {/* 상단 좌측 텔레메트리 HUD */}
-          <div className="onto-telemetry-bar" aria-live="polite">
-            <span className="onto-telemetry-pill">
-              엔진:{' '}
-              <strong>
-                {effectiveRenderer === 'webgl' ? 'WebGL 3D' : '2.5D 투영'} ·{' '}
-                {cameraMode === 'orthographic' ? '직교 CAD' : '원근'}
-              </strong>
-            </span>
-            <span className="onto-telemetry-pill">
-              객체: <strong>{visibleNodes.length}</strong> · 척추:{' '}
-              <strong>{showAllLinks ? visibleLinks.length : backboneLinkCount}</strong>
-            </span>
-            {explodeFactor > 1.01 && (
+          {/* 스크린리더용 캔버스 구조·대체 탐색 안내 */}
+          <p id="ontology-canvas-a11y-desc" className="sr-only">
+            5개 아키텍처 층(L5 AI·협업부터 L1 인프라·게이트·4평면)과 생애주기 흐름을 시각화한
+            인터랙티브 뷰포트입니다. 키보드 사용자는 우측 인스펙터의 객체 목록 탭과 하단 4D 시간축
+            컨트롤로 모든 객체·경로·시나리오를 동일하게 탐색할 수 있습니다.
+          </p>
+
+          {/* 상단 좌측 텔레메트리 HUD (live 상태 요약과 슬라이더 연동 분해 배율 pill을 분리해 낭독 중복 방지) */}
+          <div className="onto-telemetry-bar">
+            <div
+              className="onto-telemetry-live"
+              role="status"
+              aria-live={isPlaying ? 'off' : 'polite'}
+              aria-atomic="false"
+            >
               <span className="onto-telemetry-pill">
+                엔진:{' '}
+                <strong>
+                  {effectiveRenderer === 'webgl' ? 'WebGL 3D' : '2.5D 투영'} ·{' '}
+                  {cameraMode === 'orthographic' ? '직교 CAD' : '원근'}
+                </strong>
+              </span>
+              <span className="onto-telemetry-pill">
+                객체: <strong>{visibleNodes.length}</strong> · 척추:{' '}
+                <strong>{showAllLinks ? visibleLinks.length : backboneLinkCount}</strong>
+              </span>
+              {expandedParentId && (
+                <span className="onto-telemetry-pill satellite">
+                  위성 펼침: <strong>{CORE_ONTOLOGY_GRAPH.nodeById.get(expandedParentId)?.shortLabel}</strong>
+                </span>
+              )}
+              {shortestPathResult?.found && (
+                <span className="onto-telemetry-pill path">
+                  최단 경로: <strong>{shortestPathResult.steps.length}홉</strong>
+                </span>
+              )}
+            </div>
+            {explodeFactor > 1.01 && (
+              <span
+                className="onto-telemetry-pill onto-telemetry-explode"
+                data-explode-pill="true"
+                aria-hidden="true"
+              >
                 분해: <strong>{explodeFactor.toFixed(1)}x</strong>
               </span>
             )}
@@ -761,16 +800,6 @@ export function OntologyWorkbenchView({
               >
                 선택 해제 ×
               </button>
-            )}
-            {expandedParentId && (
-              <span className="onto-telemetry-pill satellite">
-                위성 펼침: <strong>{CORE_ONTOLOGY_GRAPH.nodeById.get(expandedParentId)?.shortLabel}</strong>
-              </span>
-            )}
-            {shortestPathResult?.found && (
-              <span className="onto-telemetry-pill path">
-                최단 경로: <strong>{shortestPathResult.steps.length}홉</strong>
-              </span>
             )}
           </div>
 
@@ -788,7 +817,7 @@ export function OntologyWorkbenchView({
             <Fallback25DOntologyCanvas {...canvasProps} />
           )}
 
-          {/* 좌하단 범례 + 우하단 조작 안내 */}
+          {/* 좌하단 범례 + 우하단 조작·모바일 스크롤 안내 */}
           <div className="onto-canvas-footer">
             <div className="onto-legend" aria-label="객체 및 4D 상태 범례">
               {ALL_OBJECT_TYPES.map((type) => (
@@ -806,11 +835,11 @@ export function OntologyWorkbenchView({
                 <span>최단 경로</span>
               </span>
             </div>
-            <span className="onto-controls-hint">
-              드래그 회전 · Shift+드래그 이동 · 휠 줌 · 배경 클릭 선택 해제
+            <span id="ontology-controls-hint" className="onto-controls-hint">
+              드래그 회전 · Shift/우클릭 이동 · 휠 줌 · 클릭 선택(배경 클릭 해제) · 키보드는 객체 목록 사용
             </span>
-            <span className="onto-mobile-scroll-hint">
-              화면 아래 인스펙터·타임라인으로 스크롤하려면 바깥 여백을 드래그하세요
+            <span id="ontology-mobile-scroll-hint" className="onto-mobile-scroll-hint">
+              세로 스와이프로 페이지 스크롤 · 가로 드래그로 회전 · 탭으로 객체 선택 · 아래 객체 목록에서 전체 탐색
             </span>
           </div>
         </div>

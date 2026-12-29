@@ -20,12 +20,14 @@ import {
 } from '../../utils/ontologyGraph';
 import {
   computeArcControlPoint,
+  computeOrbitDragDelta,
   cullOverlappingBadges,
   cullOverlappingLabels,
   type OntologyCanvasProps,
   type ProjectedCalloutPin,
   type ProjectedLabel,
   type ProjectedRelationBadge,
+  resolveCameraLerpFactor,
   resolveCameraPreset,
   resolveLinkColor,
   resolveNodeColor,
@@ -69,6 +71,7 @@ interface LinkVisualRecord {
 
 interface ActiveTubeRecord {
   linkId: string;
+  radius: number;
   tubeMesh: THREE.Mesh;
   tubeGeom: THREE.TubeGeometry;
   tubeMat: THREE.ShaderMaterial;
@@ -84,12 +87,23 @@ interface ShockwaveSlot {
 const DECK_WIDTH = 29.0;
 const DECK_DEPTH = 16.4;
 const LINK_SEGMENTS = 22;
+const ACTIVE_TUBE_SEGMENTS = 26;
+const ACTIVE_TUBE_RADIAL_SEGMENTS = 8;
 const NODE_LABEL_POOL_SIZE = 28;
 const RELATION_BADGE_POOL_SIZE = 12;
 const CALLOUT_PIN_POOL_SIZE = 8;
 const SHOCKWAVE_POOL_SIZE = 8;
 const PERSP_FOV = 40;
 const HALF_FOV_TAN = Math.tan(THREE.MathUtils.degToRad(PERSP_FOV) * 0.5);
+
+// 활성 광섬유 TubeGeometry 인플레이스 버텍스 갱신용 사전 계산 단면 삼각 테이블
+const TUBE_RING_COS = new Float32Array(ACTIVE_TUBE_RADIAL_SEGMENTS + 1);
+const TUBE_RING_SIN = new Float32Array(ACTIVE_TUBE_RADIAL_SEGMENTS + 1);
+for (let j = 0; j <= ACTIVE_TUBE_RADIAL_SEGMENTS; j++) {
+  const angle = (j / ACTIVE_TUBE_RADIAL_SEGMENTS) * Math.PI * 2;
+  TUBE_RING_COS[j] = -Math.cos(angle);
+  TUBE_RING_SIN[j] = Math.sin(angle);
+}
 
 /** DOM 풀 엘리먼트에 텍스트·색상·위치를 React setState 없이 직접 반영한다. */
 function applyDirectTransform(el: HTMLDivElement, x: number, y: number) {
@@ -121,6 +135,8 @@ export default function ThreeOntologyCanvas({
   hasActivePath,
   hasActiveBlast,
   reducedMotion,
+  canvasAriaLabel,
+  canvasDescribedBy,
   onSelectNode,
   onClearSelection,
   onHoverNode,
@@ -278,6 +294,8 @@ export default function ThreeOntologyCanvas({
     host.insertBefore(renderer.domElement, host.firstChild);
 
     const scene = new THREE.Scene();
+    // 표준 직결(WebGLRenderer)과 Bloom(EffectComposer + OutputPass) 간 배경 색공간·톤 일관성 유지
+    scene.background = new THREE.Color('#050a14');
     scene.fog = new THREE.FogExp2('#050a14', 0.0085);
 
     // PMREM 스튜디오 환경 반사 맵 생성 (유리·메탈릭 PBR 입체감)
@@ -457,6 +475,12 @@ export default function ThreeOntologyCanvas({
     const scratchRight = new THREE.Vector3();
     const scratchForward = new THREE.Vector3();
     const scratchCamUp = new THREE.Vector3();
+    const scratchTubeP = new THREE.Vector3();
+    const scratchTubeT = new THREE.Vector3();
+    const scratchTubeN = new THREE.Vector3();
+    const scratchTubeB = new THREE.Vector3();
+    const scratchTubeRef = new THREE.Vector3();
+    const activeIdScratchSet = new Set<string>();
 
     const clearActiveTubes = () => {
       for (const rec of activeTubeRecords.values()) {
@@ -502,7 +526,7 @@ export default function ThreeOntologyCanvas({
       linkRecordsById.clear();
     };
 
-    /** 현재 explodeFactor 기준으로 단일 링크의 곡선과 LineGeometry 버퍼를 할당 없이 갱신한다. */
+    /** 현재 explodeFactor 기준으로 단일 링크의 곡선과 LineGeometry 인터리브 버퍼를 재할당 없이 인플레이스 갱신한다. */
     const updateLinkCurvePositions = (
       rec: LinkVisualRecord,
       explode: number,
@@ -532,7 +556,27 @@ export default function ThreeOntologyCanvas({
         buf[idx + 1] = scratchPt.y;
         buf[idx + 2] = scratchPt.z;
       }
-      rec.geometry.setPositions(buf);
+
+      // 최초 1회 이후에는 LineGeometry.setPositions() 내부 Float32Array 재할당 대신 instanceStart 버퍼를 직접 덮어쓴다
+      const instanceStart = rec.geometry.attributes
+        .instanceStart as THREE.InterleavedBufferAttribute | undefined;
+      if (instanceStart && instanceStart.data.array.length === LINK_SEGMENTS * 6) {
+        const pairBuf = instanceStart.data.array as Float32Array;
+        for (let i = 0; i < LINK_SEGMENTS; i++) {
+          const srcIdx = i * 3;
+          const dstIdx = i * 6;
+          pairBuf[dstIdx] = buf[srcIdx]!;
+          pairBuf[dstIdx + 1] = buf[srcIdx + 1]!;
+          pairBuf[dstIdx + 2] = buf[srcIdx + 2]!;
+          pairBuf[dstIdx + 3] = buf[srcIdx + 3]!;
+          pairBuf[dstIdx + 4] = buf[srcIdx + 4]!;
+          pairBuf[dstIdx + 5] = buf[srcIdx + 5]!;
+        }
+        instanceStart.data.needsUpdate = true;
+      } else {
+        rec.geometry.setPositions(buf);
+      }
+
       rec.curve.getPoint(0.5, rec.midpoint);
     };
 
@@ -642,15 +686,100 @@ export default function ThreeOntologyCanvas({
     rebuildGraphFnRef.current = rebuildGraph;
     rebuildGraph();
 
-    // 활성 링크용 굵은 GLSL TubeGeometry + 3D 방향 원뿔 화살촉 재구축 (활성 집합/분해 변경 시에만 호출)
-    const syncActiveTubes = (activeIds: string[], explode: number) => {
-      const sig = `${activeIds.join('|')}@${explode.toFixed(2)}`;
+    /** 기존 TubeGeometry의 position/normal 버퍼와 화살촉 변환을 재할당 없이 인플레이스 갱신한다. */
+    const updateActiveTubeGeometryInPlace = (
+      tubeRec: ActiveTubeRecord,
+      rec: LinkVisualRecord,
+    ) => {
+      const posAttr = tubeRec.tubeGeom.getAttribute('position') as THREE.BufferAttribute | undefined;
+      const normAttr = tubeRec.tubeGeom.getAttribute('normal') as THREE.BufferAttribute | undefined;
+      if (posAttr && normAttr) {
+        const posArr = posAttr.array as Float32Array;
+        const normArr = normAttr.array as Float32Array;
+        const radius = tubeRec.radius;
+        let outIdx = 0;
+
+        for (let i = 0; i <= ACTIVE_TUBE_SEGMENTS; i++) {
+          const u = i / ACTIVE_TUBE_SEGMENTS;
+          rec.curve.getPoint(u, scratchTubeP);
+          rec.curve.getTangent(u, scratchTubeT).normalize();
+
+          if (i === 0) {
+            if (Math.abs(scratchTubeT.y) < 0.92) {
+              scratchTubeRef.set(0, 1, 0);
+            } else {
+              scratchTubeRef.set(1, 0, 0);
+            }
+            scratchTubeN.crossVectors(scratchTubeT, scratchTubeRef).normalize();
+          } else {
+            const dotTN = scratchTubeN.dot(scratchTubeT);
+            scratchTubeN.addScaledVector(scratchTubeT, -dotTN);
+            if (scratchTubeN.lengthSq() < 1e-8) {
+              if (Math.abs(scratchTubeT.y) < 0.92) {
+                scratchTubeRef.set(0, 1, 0);
+              } else {
+                scratchTubeRef.set(1, 0, 0);
+              }
+              scratchTubeN.crossVectors(scratchTubeT, scratchTubeRef);
+            }
+            scratchTubeN.normalize();
+          }
+          // 외향 와인딩(T x B = -N)을 유지하는 직교 바이노멀 계산
+          scratchTubeB.crossVectors(scratchTubeT, scratchTubeN).normalize();
+
+          for (let j = 0; j <= ACTIVE_TUBE_RADIAL_SEGMENTS; j++) {
+            const cosV = TUBE_RING_COS[j]!;
+            const sinV = TUBE_RING_SIN[j]!;
+            const nx = cosV * scratchTubeN.x + sinV * scratchTubeB.x;
+            const ny = cosV * scratchTubeN.y + sinV * scratchTubeB.y;
+            const nz = cosV * scratchTubeN.z + sinV * scratchTubeB.z;
+
+            normArr[outIdx] = nx;
+            normArr[outIdx + 1] = ny;
+            normArr[outIdx + 2] = nz;
+
+            posArr[outIdx] = scratchTubeP.x + radius * nx;
+            posArr[outIdx + 1] = scratchTubeP.y + radius * ny;
+            posArr[outIdx + 2] = scratchTubeP.z + radius * nz;
+            outIdx += 3;
+          }
+        }
+        posAttr.needsUpdate = true;
+        normAttr.needsUpdate = true;
+      }
+
+      // 3D 방향 원뿔 화살촉 (곡선 접선 방향 정렬, 도착 노드 직전 u=0.76 배치)
+      rec.curve.getPoint(0.76, scratchPt);
+      rec.curve.getTangent(0.76, scratchTan).normalize();
+      tubeRec.arrowMesh.position.copy(scratchPt);
+      tubeRec.arrowMesh.quaternion.setFromUnitVectors(scratchUp, scratchTan);
+    };
+
+    // 활성 링크용 굵은 GLSL TubeGeometry + 3D 방향 원뿔 화살촉 차분 동기화 (분해 슬라이더와 분리 — PM-03)
+    const syncActiveTubes = (activeIds: string[]) => {
+      const sig = activeIds.join('|');
       if (sig === lastActiveTubeSig) return;
-      clearActiveTubes();
       lastActiveTubeSig = sig;
 
+      activeIdScratchSet.clear();
+      for (const id of activeIds) activeIdScratchSet.add(id);
+
+      // 비활성화된 링크의 튜브만 선별 폐기
+      for (const [linkId, tubeRec] of activeTubeRecords) {
+        if (!activeIdScratchSet.has(linkId)) {
+          activeTubeGroup.remove(tubeRec.tubeMesh);
+          activeTubeGroup.remove(tubeRec.arrowMesh);
+          tubeRec.tubeGeom.dispose();
+          tubeRec.tubeMat.dispose();
+          tubeRec.arrowMat.dispose();
+          activeTubeRecords.delete(linkId);
+        }
+      }
+
+      // 새로 활성화된 링크만 TubeGeometry/ShaderMaterial 생성
       const cur = stateRef.current;
       for (const linkId of activeIds) {
+        if (activeTubeRecords.has(linkId)) continue;
         const rec = linkRecordsById.get(linkId);
         if (!rec) continue;
         const status = cur.frame.linkStatus.get(linkId) ?? 'normal';
@@ -662,33 +791,38 @@ export default function ThreeOntologyCanvas({
               ? 0.084
               : 0.068;
 
-        const tubeGeom = new THREE.TubeGeometry(rec.curve, 26, radius, 8, false);
+        const tubeGeom = new THREE.TubeGeometry(
+          rec.curve,
+          ACTIVE_TUBE_SEGMENTS,
+          radius,
+          ACTIVE_TUBE_RADIAL_SEGMENTS,
+          false,
+        );
         const speed = status === 'impacted' || status === 'blocked' ? 1.85 : 1.3;
         const tubeMat = createFiberOpticTubeShaderMaterial(colorHex, speed);
         const tubeMesh = new THREE.Mesh(tubeGeom, tubeMat);
+        tubeMesh.frustumCulled = false;
         activeTubeGroup.add(tubeMesh);
 
-        // 3D 방향 원뿔 화살촉 (곡선 접선 방향 정렬, 도착 노드 직전 u=0.76 배치)
         const arrowMat = new THREE.MeshBasicMaterial({
           color: colorHex,
           transparent: true,
           opacity: 0.96,
         });
         const arrowMesh = new THREE.Mesh(sharedArrowGeom, arrowMat);
-        rec.curve.getPoint(0.76, scratchPt);
-        rec.curve.getTangent(0.76, scratchTan).normalize();
-        arrowMesh.position.copy(scratchPt);
-        arrowMesh.quaternion.setFromUnitVectors(scratchUp, scratchTan);
         activeTubeGroup.add(arrowMesh);
 
-        activeTubeRecords.set(linkId, {
+        const tubeRec: ActiveTubeRecord = {
           linkId,
+          radius,
           tubeMesh,
           tubeGeom,
           tubeMat,
           arrowMesh,
           arrowMat,
-        });
+        };
+        updateActiveTubeGeometryInPlace(tubeRec, rec);
+        activeTubeRecords.set(linkId, tubeRec);
       }
     };
 
@@ -740,11 +874,17 @@ export default function ThreeOntologyCanvas({
           orbitRef.current.goalTarget.z -= scratchRight.z * dx * panScale;
           orbitRef.current.goalTarget.y += scratchCamUp.y * dy * panScale;
         } else {
-          orbitRef.current.goalYaw -= dx * 0.0072;
-          orbitRef.current.goalPitch = Math.max(
+          const { dYaw, nextPitch } = computeOrbitDragDelta(
+            dx,
+            dy,
+            orbitRef.current.goalPitch,
+            0.0072,
+            0.0068,
             -1.18,
-            Math.min(1.22, orbitRef.current.goalPitch + dy * 0.0068),
+            1.22,
           );
+          orbitRef.current.goalYaw += dYaw;
+          orbitRef.current.goalPitch = nextPitch;
         }
         return;
       }
@@ -772,6 +912,7 @@ export default function ThreeOntologyCanvas({
 
     const onPointerLeave = () => {
       pointerRef.current.dragging = false;
+      pointerRef.current.panning = false;
       stateRef.current.onHoverNode(null);
     };
 
@@ -795,6 +936,7 @@ export default function ThreeOntologyCanvas({
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerLeave);
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('contextmenu', onContextMenu);
@@ -860,7 +1002,7 @@ export default function ThreeOntologyCanvas({
 
       const cur = stateRef.current;
       const orb = orbitRef.current;
-      const lerpFactor = cur.reducedMotion ? 0.35 : 0.12;
+      const lerpFactor = resolveCameraLerpFactor(cur.reducedMotion, 0.12);
       const tSec = nowMs * 0.001;
 
       // 1. 오빗 카메라 보간
@@ -924,6 +1066,13 @@ export default function ThreeOntologyCanvas({
         }
         for (const rec of linkRecordsById.values()) {
           updateLinkCurvePositions(rec, ex);
+        }
+        // 활성 광섬유 튜브도 새 TubeGeometry 생성 없이 기존 버퍼를 인플레이스 갱신
+        for (const [linkId, tubeRec] of activeTubeRecords) {
+          const rec = linkRecordsById.get(linkId);
+          if (rec) {
+            updateActiveTubeGeometryInPlace(tubeRec, rec);
+          }
         }
         lastAppliedExplode = ex;
       }
@@ -997,15 +1146,27 @@ export default function ThreeOntologyCanvas({
         }
       }
 
-      // 활성 광섬유 TubeGeometry 동기화 & 셰이더 펄스 갱신
-      syncActiveTubes(activeIdsScratch, explodeAnimRef.current);
+      // 활성 광섬유 TubeGeometry 차분 동기화 & 셰이더 펄스·반경 인플레이스 갱신
+      syncActiveTubes(activeIdsScratch);
       for (const [linkId, tubeRec] of activeTubeRecords) {
         const status = cur.frame.linkStatus.get(linkId) ?? 'normal';
         const rec = linkRecordsById.get(linkId);
         if (!rec) continue;
+        const targetRadius =
+          status === 'path'
+            ? 0.092
+            : status === 'blocked' || status === 'impacted'
+              ? 0.084
+              : 0.068;
+        if (Math.abs(tubeRec.radius - targetRadius) > 1e-4) {
+          tubeRec.radius = targetRadius;
+          updateActiveTubeGeometryInPlace(tubeRec, rec);
+        }
         const colHex = resolveLinkColor(rec.link, status);
         scratchColor.set(colHex);
         tubeRec.tubeMat.uniforms.uColor!.value.copy(scratchColor);
+        tubeRec.tubeMat.uniforms.uSpeed!.value =
+          status === 'impacted' || status === 'blocked' ? 1.85 : 1.3;
         tubeRec.tubeMat.uniforms.uTime!.value = cur.reducedMotion ? 0.4 : tSec;
         tubeRec.tubeMat.uniforms.uIntensity!.value =
           status === 'path' || status === 'blocked' || status === 'impacted' ? 1.55 : 1.25;
@@ -1412,6 +1573,7 @@ export default function ThreeOntologyCanvas({
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerLeave);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
@@ -1428,9 +1590,18 @@ export default function ThreeOntologyCanvas({
 
       envRT.dispose();
       pmremGenerator.dispose();
+      renderPass.dispose();
       bloomPass.dispose();
+      outputPass.dispose();
       composer.dispose();
       renderer.dispose();
+      try {
+        if (!renderer.getContext().isContextLost()) {
+          renderer.forceContextLoss();
+        }
+      } catch {
+        // 헤드리스/소프트웨어 WebGL 환경에서 컨텍스트 손실 확장이 없을 수 있음
+      }
       if (canvas.parentElement === host) {
         host.removeChild(canvas);
       }
@@ -1438,7 +1609,14 @@ export default function ThreeOntologyCanvas({
   }, []);
 
   return (
-    <div ref={hostRef} className="ontology-canvas-host" data-renderer="webgl">
+    <div
+      ref={hostRef}
+      className="ontology-canvas-host"
+      data-renderer="webgl"
+      role="region"
+      aria-label={canvasAriaLabel ?? '5층 AI 소프트웨어 아키텍처 3D WebGL 온톨로지 뷰포트'}
+      aria-describedby={canvasDescribedBy}
+    >
       {/* 5층 유리 데크 좌측 계층 라벨 (직접 DOM 투영) */}
       <div className="ontology-hud-layer" aria-hidden="true">
         {ONTOLOGY_LAYERS.map((layer, idx) => (
