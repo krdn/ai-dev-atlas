@@ -33,6 +33,8 @@ export interface OntologyCanvasProps {
   hasActivePath: boolean;
   hasActiveBlast: boolean;
   reducedMotion: boolean;
+  canvasAriaLabel?: string;
+  canvasDescribedBy?: string;
   onSelectNode: (nodeId: string) => void;
   onClearSelection?: () => void;
   onHoverNode: (nodeId: string | null) => void;
@@ -206,6 +208,52 @@ export function cullOverlappingLabels(
     boxes.push({ x1, y1, x2, y2 });
   }
   return placed;
+}
+
+/**
+ * 동작 줄이기(prefers-reduced-motion) 여부에 따른 카메라 보간 계수를 반환한다.
+ * reducedMotion 활성 시 즉시 목표 위치·각도로 스냅(lerp = 1.0)한다.
+ */
+export function resolveCameraLerpFactor(reducedMotion: boolean, normalLerp = 0.12): number {
+  return reducedMotion ? 1.0 : normalLerp;
+}
+
+/**
+ * WebGL(ThreeOntologyCanvas)과 2.5D 폴백 캔버스 간 드래그 회전(yaw/pitch) 부호·감도를 통일한다.
+ * 오른쪽 드래그(dx > 0) 시 yaw를 감소시켜 장면이 포인터 방향으로 자연스럽게 따라 회전한다(PM-05).
+ */
+export function computeOrbitDragDelta(
+  dx: number,
+  dy: number,
+  currentPitch: number,
+  yawSensitivity = 0.0072,
+  pitchSensitivity = 0.0068,
+  minPitch = -1.18,
+  maxPitch = 1.22,
+): { dYaw: number; nextPitch: number } {
+  return {
+    dYaw: -dx * yawSensitivity,
+    nextPitch: Math.max(minPitch, Math.min(maxPitch, currentPitch + dy * pitchSensitivity)),
+  };
+}
+
+/**
+ * 현재 방위각(yaw)을 반영해 화면 기준 상하좌우 팬(pan) 월드 오프셋을 계산한다.
+ * 어떤 회전각에서도 오른쪽 드래그(dx > 0)가 화면 우측(depth 변화 0)으로 이동하도록 cos(yaw)/sin(yaw)를 적용한다.
+ */
+export function computeYawRotatedPanDelta(
+  dx: number,
+  dy: number,
+  yaw: number,
+  panScale: number,
+): Vec3 {
+  const cosY = Math.cos(yaw);
+  const sinY = Math.sin(yaw);
+  return {
+    x: -cosY * dx * panScale,
+    y: dy * panScale,
+    z: sinY * dx * panScale,
+  };
 }
 
 /** 베지어 곡선 중간 제어점 계산 (3D 곡선 링크가 서로 겹치지 않게 완만한 아치를 형성) */

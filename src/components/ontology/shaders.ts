@@ -15,6 +15,7 @@ export function createGlassDeckShaderMaterial(
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    toneMapped: true,
     side: THREE.DoubleSide,
     uniforms: {
       uColor: { value: new THREE.Color(colorHex) },
@@ -79,6 +80,8 @@ export function createGlassDeckShaderMaterial(
         );
 
         gl_FragColor = vec4(finalCol, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -92,6 +95,7 @@ export function createFiberOpticTubeShaderMaterial(
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    toneMapped: true,
     blending: THREE.AdditiveBlending,
     uniforms: {
       uTime: { value: 0 },
@@ -123,8 +127,9 @@ export function createFiberOpticTubeShaderMaterial(
       varying vec3 vViewDir;
 
       void main() {
-        // 원통 중심 코어 밝기 + 가장자리 부드러운 감쇠
-        float core = pow(clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0), 0.65);
+        // 원통 중심 코어 밝기 + 가장자리 부드러운 감쇠 (양수 밑 하한 보장으로 모바일 GLSL ES 안전성 확보)
+        float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0001, 1.0);
+        float core = pow(ndv, 0.65);
 
         // source -> target 방향 흐르는 광섬유 에너지 패킷 2중 파동
         float flowA = fract(vUv.x * 2.4 - uTime * uSpeed);
@@ -139,6 +144,8 @@ export function createFiberOpticTubeShaderMaterial(
 
         float alpha = clamp((0.36 + (pulseA + pulseB) * 0.64) * core * uOpacity, 0.0, 1.0);
         gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -153,6 +160,7 @@ export function createFresnelRimShaderMaterial(
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    toneMapped: true,
     blending: THREE.AdditiveBlending,
     uniforms: {
       uColor: { value: new THREE.Color(colorHex) },
@@ -180,10 +188,13 @@ export function createFresnelRimShaderMaterial(
 
       void main() {
         float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndv, uPower);
+        float rimBase = max(0.0001, 1.0 - ndv);
+        float fresnel = pow(rimBase, max(0.1, uPower));
         vec3 col = uColor * fresnel * uIntensity;
         float alpha = clamp(fresnel * uOpacity, 0.0, 1.0);
         gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -199,6 +210,7 @@ export function createHexShieldDomeShaderMaterial(
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    toneMapped: true,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     uniforms: {
@@ -243,17 +255,19 @@ export function createHexShieldDomeShaderMaterial(
 
       void main() {
         float ndv = clamp(abs(dot(normalize(vNormalView), normalize(vViewDir))), 0.0, 1.0);
-        float fresnel = pow(1.0 - ndv, 2.0);
+        float oneMinusNdv = clamp(1.0 - ndv, 0.0, 1.0);
+        float fresnel = oneMinusNdv * oneMinusNdv;
 
-        // 구면 투영 좌표에 육각 방어막 패턴 생성
-        float az = atan(vLocalPos.z, vLocalPos.x) / 3.14159265;
+        // 구면 투영 좌표에 육각 방어막 패턴 생성 (극점 atan(0.0, 0.0) 미정의 방지 가드 — PM-02)
+        float azAngle = length(vLocalPos.xz) < 1e-5 ? 0.0 : atan(vLocalPos.z, vLocalPos.x);
+        float az = azAngle / 3.14159265;
         float el = asin(clamp(vLocalPos.y, -1.0, 1.0)) / 1.5707963;
         vec2 hexUv = vec2(az * 7.5, el * 5.2);
         float hexLine = hexEdge(hexUv);
 
-        // 차단 시 수직 에너지 스캔 파동
-        float wave = 0.5 + 0.5 * sin(vLocalPos.y * 10.0 - uTime * (2.6 + uAlert * 4.5));
-        float waveBand = pow(wave, 3.0) * (0.25 + uAlert * 0.85);
+        // 차단 시 수직 에너지 스캔 파동 (정수 3제곱을 곱셈으로 계산해 pow NaN 원천 차단)
+        float wave = clamp(0.5 + 0.5 * sin(vLocalPos.y * 10.0 - uTime * (2.6 + uAlert * 4.5)), 0.0, 1.0);
+        float waveBand = (wave * wave * wave) * (0.25 + uAlert * 0.85);
 
         float shieldStrength = mix(0.24, 1.48, uAlert);
         float pattern = hexLine * (0.45 + uAlert * 0.95) + fresnel * (0.65 + uAlert * 0.85) + waveBand * 0.42;
@@ -263,6 +277,8 @@ export function createHexShieldDomeShaderMaterial(
 
         float alpha = clamp((hexLine * 0.42 + fresnel * 0.55 + waveBand * 0.22) * mix(0.24, 0.95, uAlert) * uOpacity, 0.0, 1.0);
         gl_FragColor = vec4(finalCol, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -275,6 +291,7 @@ export function createShockwaveRingShaderMaterial(
   return new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    toneMapped: true,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
     uniforms: {
@@ -302,19 +319,23 @@ export function createShockwaveRingShaderMaterial(
         float dist = length(centered);
         if (dist > 1.0) discard;
 
-        // 주 파동 선단 + 보조 내측 파동
-        float lead = exp(-pow((dist - 0.84) * 14.0, 2.0));
-        float secondary = exp(-pow((dist - 0.58) * 10.0, 2.0)) * 0.42;
+        // 주 파동 선단 + 보조 내측 파동 (음수 밑 pow 금지: d * d 제곱식 사용 — PM-02)
+        float leadDelta = (dist - 0.84) * 14.0;
+        float secondaryDelta = (dist - 0.58) * 10.0;
+        float lead = exp(-leadDelta * leadDelta);
+        float secondary = exp(-secondaryDelta * secondaryDelta) * 0.42;
         float radialFade = (1.0 - smoothstep(0.88, 1.0, dist)) * smoothstep(0.15, 0.45, dist);
 
-        // 미세한 펄스 각도 모듈레이션
-        float ang = atan(centered.y, centered.x);
+        // 미세한 펄스 각도 모듈레이션 (중심 영벡터 atan(0.0, 0.0) 경계 가드 — PM-02)
+        float ang = length(centered) < 1e-5 ? 0.0 : atan(centered.y, centered.x);
         float ticks = 0.85 + 0.15 * sin(ang * 16.0 - uTime * 3.0);
 
         float intensity = (lead * 1.35 + secondary) * ticks;
         vec3 col = mix(uColor, vec3(1.0, 0.96, 0.92), lead * 0.48) * intensity * 1.25;
         float alpha = clamp((lead + secondary + radialFade * 0.12) * (1.0 - uProgress * 0.45) * uOpacity, 0.0, 1.0);
         gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
