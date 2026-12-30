@@ -16,8 +16,7 @@
   },
   "dependencies": {
     "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "three": "^0.188.0"
+    "react-dom": "^19.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",
@@ -26,6 +25,7 @@
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^4.4.1",
     "esbuild": "^0.25.12",
+    "three": "^0.188.0",
     "typescript": "^5.8.3",
     "vite": "^6.4.6",
     "vitest": "^5.1.2"

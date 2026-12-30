@@ -1,4 +1,21 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { OntologyWorkbenchView } from '../src/components/OntologyWorkbenchView';
+import {
+  computeOrbitDragDelta,
+  computeYawRotatedPanDelta,
+  resolveCameraLerpFactor,
+} from '../src/components/ontology/canvasShared';
+import {
+  createFiberOpticTubeShaderMaterial,
+  createFresnelRimShaderMaterial,
+  createGlassDeckShaderMaterial,
+  createHexShieldDomeShaderMaterial,
+  createShockwaveRingShaderMaterial,
+} from '../src/components/ontology/shaders';
 import { ATLAS_DATA } from '../src/data';
 import {
   buildCoreOntologyGraph,
@@ -493,5 +510,162 @@ describe('Palantir 3D/4D 통합 온톨로지 그래프·알고리즘·시나리�
       'i',
     );
     expect(authoredPayload).not.toMatch(platformShortPattern);
+  });
+
+  it('회귀(#11 GLSL): 커스텀 셰이더 5종에 음수 가능 pow가 없고 극점 atan 가드 및 tonemapping/colorspace 톤 일관성을 보장한다', () => {
+    const glass = createGlassDeckShaderMaterial('#38bdf8');
+    const fiber = createFiberOpticTubeShaderMaterial('#fde047');
+    const fresnel = createFresnelRimShaderMaterial('#38bdf8');
+    const shield = createHexShieldDomeShaderMaterial('#f59e0b');
+    const shockwave = createShockwaveRingShaderMaterial('#f43f5e');
+    const materials = [glass, fiber, fresnel, shield, shockwave];
+
+    try {
+      for (const mat of materials) {
+        expect(mat.toneMapped).toBe(true);
+        expect(mat.fragmentShader).toContain('#include <tonemapping_fragment>');
+        expect(mat.fragmentShader).toContain('#include <colorspace_fragment>');
+        // 음수 밑 가능성이 있는 pow(a - b, ...) 표현 전면 차단 (PM-02)
+        expect(mat.fragmentShader).not.toMatch(/pow\s*\([^,;\n]*-[^,;\n]*,/);
+      }
+
+      // 4D 충격파 링: pow 없이 exp(-d * d) 제곱식 + 중심 영벡터 atan 가드
+      expect(shockwave.fragmentShader).not.toMatch(/\bpow\s*\(/);
+      expect(shockwave.fragmentShader).toContain('exp(-leadDelta * leadDelta)');
+      expect(shockwave.fragmentShader).toContain('exp(-secondaryDelta * secondaryDelta)');
+      expect(shockwave.fragmentShader).toMatch(
+        /length\s*\(\s*centered\s*\)\s*<\s*1e-5\s*\?\s*0\.0\s*:\s*atan\s*\(\s*centered\.y\s*,\s*centered\.x\s*\)/,
+      );
+
+      // 하드 게이트 쉴드 돔: pow 없이 곱셈식 + 극점 length(vLocalPos.xz) < 1e-5 가드
+      expect(shield.fragmentShader).not.toMatch(/\bpow\s*\(/);
+      expect(shield.fragmentShader).toMatch(
+        /length\s*\(\s*vLocalPos\.xz\s*\)\s*<\s*1e-5\s*\?\s*0\.0\s*:\s*atan\s*\(\s*vLocalPos\.z\s*,\s*vLocalPos\.x\s*\)/,
+      );
+    } finally {
+      for (const mat of materials) {
+        mat.dispose();
+      }
+    }
+  });
+
+  it('회귀(#11 2.5D 조작): 드래그 yaw 방향이 WebGL과 일치하고 yaw 회전 반영 팬이 모든 방위각에서 화면 좌우로 이동한다', () => {
+    // 오른쪽 드래그(dx > 0) -> yaw 감소 (ThreeOntologyCanvas / OrbitControls와 동일 부호)
+    const dragRight = computeOrbitDragDelta(50, 0, 0.4);
+    const dragLeft = computeOrbitDragDelta(-50, 0, 0.4);
+    expect(dragRight.dYaw).toBeLessThan(0);
+    expect(dragLeft.dYaw).toBeGreaterThan(0);
+    expect(dragRight.dYaw).toBeCloseTo(-dragLeft.dYaw, 8);
+
+    // pitch 클램프 경계 유지
+    expect(computeOrbitDragDelta(0, 1000, 0.5).nextPitch).toBe(1.22);
+    expect(computeOrbitDragDelta(0, -1000, -0.5).nextPitch).toBe(-1.18);
+
+    // 임의 방위각(yaw)에서 오른쪽 팬(dx > 0)이 화면 x1만 +dx*scale 만큼 이동하고 깊이 z1은 불변(0)
+    const dx = 40;
+    const dy = -18;
+    const scale = 0.05;
+    for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2, 0.73, -1.25]) {
+      const delta = computeYawRotatedPanDelta(dx, dy, yaw, scale);
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      // target이 delta만큼 이동할 때 월드 점 p의 화면 수평(x1) 및 깊이(z1) 변화량:
+      // Δx1 = (-delta.x) * cosY - (-delta.z) * sinY, Δz1 = (-delta.x) * sinY + (-delta.z) * cosY
+      const deltaScreenX = -delta.x * cosY + delta.z * sinY;
+      const deltaScreenDepth = -delta.x * sinY - delta.z * cosY;
+      expect(deltaScreenX).toBeCloseTo(dx * scale, 8);
+      expect(deltaScreenDepth).toBeCloseTo(0, 8);
+      expect(delta.y).toBeCloseTo(dy * scale, 8);
+    }
+
+    // 2.5D 폴백 캔버스의 reduced-motion 1프레임 즉시 재그리기 및 패시브 휠/컨텍스트메뉴/리스너 해제 점검
+    const fallbackSrc = readFileSync(
+      path.resolve('src/components/ontology/Fallback25DOntologyCanvas.tsx'),
+      'utf8',
+    );
+    expect(fallbackSrc).toContain('computeOrbitDragDelta(');
+    expect(fallbackSrc).toContain('computeYawRotatedPanDelta(');
+    expect(fallbackSrc).toContain('scheduleRender');
+    expect(fallbackSrc).toContain("canvas.addEventListener('wheel', onWheel, { passive: false })");
+    expect(fallbackSrc).toContain("canvas.addEventListener('contextmenu', onContextMenu)");
+    expect(fallbackSrc).toContain("canvas.removeEventListener('wheel', onWheel)");
+    expect(fallbackSrc).toContain("canvas.removeEventListener('contextmenu', onContextMenu)");
+  });
+
+  it('회귀(#11 성능·정리): prefers-reduced-motion 즉시 스냅, 인플레이스 분해 갱신, OutputPass.dispose() 및 컨텍스트 해제를 보장한다', () => {
+    expect(resolveCameraLerpFactor(true, 0.12)).toBe(1.0);
+    expect(resolveCameraLerpFactor(true, 0.14)).toBe(1.0);
+    expect(resolveCameraLerpFactor(false, 0.12)).toBe(0.12);
+
+    const threeSrc = readFileSync(
+      path.resolve('src/components/ontology/ThreeOntologyCanvas.tsx'),
+      'utf8',
+    );
+    expect(threeSrc).toContain("scene.background = new THREE.Color('#050a14')");
+    expect(threeSrc).toContain('resolveCameraLerpFactor(cur.reducedMotion');
+    expect(threeSrc).toContain('updateActiveTubeGeometryInPlace(');
+    expect(threeSrc).toContain('instanceStart.data.needsUpdate = true');
+    expect(threeSrc).not.toMatch(/syncActiveTubes\([^)]*explode/);
+    expect(threeSrc).toContain('outputPass.dispose()');
+    expect(threeSrc).toContain('bloomPass.dispose()');
+    expect(threeSrc).toContain('composer.dispose()');
+    expect(threeSrc).toContain('envRT.dispose()');
+    expect(threeSrc).toContain('pmremGenerator.dispose()');
+    expect(threeSrc).toContain('renderer.dispose()');
+    expect(threeSrc).toContain('renderer.forceContextLoss()');
+    expect(threeSrc.indexOf("canvas.removeEventListener('webglcontextlost', onContextLost)")).toBeLessThan(
+      threeSrc.indexOf('renderer.forceContextLoss()'),
+    );
+
+    const workbenchSrc = readFileSync(
+      path.resolve('src/components/OntologyWorkbenchView.tsx'),
+      'utf8',
+    );
+    expect(workbenchSrc).toContain("getExtension('WEBGL_lose_context')?.loseContext()");
+  });
+
+  it('회귀(#11 접근성): aria-live 텔레메트리 영역에서 분해 배율 pill을 분리하고 캔버스 보조 라벨·모바일 스크롤 안내를 제공한다', () => {
+    const html = renderToStaticMarkup(
+      createElement(OntologyWorkbenchView, {
+        onSyncUrlState: () => {},
+        onJumpToStation: () => {},
+        onJumpToCaseArea: () => {},
+        onJumpToTech: () => {},
+      }),
+    );
+
+    // 1) 바깥 onto-telemetry-bar에는 aria-live가 없고, 내부 onto-telemetry-live에만 aria-live="polite" 존재
+    expect(html).toContain('<div class="onto-telemetry-bar"><div class="onto-telemetry-live"');
+    expect(html).toContain('class="onto-telemetry-live" role="status" aria-live="polite"');
+
+    // 2) 소스 구조상 분해 배율 pill(data-explode-pill)이 onto-telemetry-live 닫힘 태그 바깥에 위치
+    const workbenchSrc = readFileSync(
+      path.resolve('src/components/OntologyWorkbenchView.tsx'),
+      'utf8',
+    );
+    const liveStart = workbenchSrc.indexOf('className="onto-telemetry-live"');
+    const liveClose = workbenchSrc.indexOf('</div>', liveStart);
+    const explodePillPos = workbenchSrc.indexOf('data-explode-pill="true"');
+    expect(liveStart).toBeGreaterThan(-1);
+    expect(liveClose).toBeGreaterThan(liveStart);
+    expect(explodePillPos).toBeGreaterThan(liveClose);
+
+    // 3) 4D 재생 중 aria-live="off" 전환 가드 유지 (PM-07)
+    expect(workbenchSrc).toContain("aria-live={isPlaying ? 'off' : 'polite'}");
+
+    // 4) 캔버스 region role · aria-label · aria-describedby 및 모바일 스크롤 안내 존재
+    expect(html).toContain('role="region"');
+    expect(html).toContain('aria-label="5층 AI 소프트웨어 아키텍처 2.5D 경량 온톨로지 뷰포트');
+    expect(html).toContain(
+      'aria-describedby="ontology-canvas-a11y-desc ontology-controls-hint ontology-mobile-scroll-hint"',
+    );
+    expect(html).toContain('id="ontology-canvas-a11y-desc"');
+    expect(html).toContain('id="ontology-controls-hint"');
+    expect(html).toContain('id="ontology-mobile-scroll-hint"');
+    expect(html).toContain('세로 스와이프로 페이지 스크롤');
+
+    // 5) 모바일/터치 뷰포트 스크롤 트랩 방지 CSS 규칙 존재
+    const cssSrc = readFileSync(path.resolve('src/styles/ontology.css'), 'utf8');
+    expect(cssSrc).toContain('touch-action: pan-y;');
   });
 });

@@ -11,12 +11,15 @@ import {
 } from '../../utils/ontologyGraph';
 import {
   computeArcControlPoint,
+  computeOrbitDragDelta,
+  computeYawRotatedPanDelta,
   cullOverlappingBadges,
   cullOverlappingLabels,
   type OntologyCanvasProps,
   type ProjectedCalloutPin,
   type ProjectedLabel,
   type ProjectedRelationBadge,
+  resolveCameraLerpFactor,
   resolveCameraPreset,
   resolveLinkColor,
   resolveNodeColor,
@@ -138,12 +141,15 @@ export function Fallback25DOntologyCanvas({
   hasActivePath,
   hasActiveBlast,
   reducedMotion,
+  canvasAriaLabel,
+  canvasDescribedBy,
   onSelectNode,
   onClearSelection,
   onHoverNode,
 }: OntologyCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const scheduleRenderRef = useRef<(() => void) | null>(null);
   const screenNodesRef = useRef<Array<{ id: string; x: number; y: number; r: number; depth: number }>>(
     [],
   );
@@ -208,6 +214,7 @@ export function Fallback25DOntologyCanvas({
       onClearSelection,
       onHoverNode,
     };
+    scheduleRenderRef.current?.();
   }, [
     nodes,
     links,
@@ -235,6 +242,7 @@ export function Fallback25DOntologyCanvas({
     orbitRef.current.goalPitch = preset.pitch;
     orbitRef.current.goalDistance = preset.distance;
     orbitRef.current.goalTarget = { ...preset.target };
+    scheduleRenderRef.current?.();
   }, [cameraPreset, cameraRequestNonce, selectedNodeId, nodeMap, explodeFactor]);
 
   // 렌더 루프 + 마우스/터치/휠 인터랙션
@@ -248,6 +256,17 @@ export function Fallback25DOntologyCanvas({
     let width = container.clientWidth || 720;
     let height = container.clientHeight || 520;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let rafId = 0;
+    let disposed = false;
+
+    let isDocHidden = typeof document !== 'undefined' && document.hidden;
+
+    /** reduced-motion 포함 조작·리사이즈·상태 변화 시 1프레임 즉시 재그리기를 예약한다(PM-05). */
+    const scheduleRender = () => {
+      if (disposed || isDocHidden || rafId !== 0) return;
+      rafId = window.requestAnimationFrame(renderFrame);
+    };
+    scheduleRenderRef.current = scheduleRender;
 
     const resize = () => {
       width = Math.max(280, container.clientWidth || 720);
@@ -257,16 +276,18 @@ export function Fallback25DOntologyCanvas({
       canvas.height = Math.round(height * dpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
+      scheduleRender();
     };
-    resize();
 
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
     resizeObserver?.observe(container);
 
-    let isDocHidden = typeof document !== 'undefined' && document.hidden;
     const onVisibility = () => {
       isDocHidden = document.hidden;
+      if (!isDocHidden) {
+        scheduleRender();
+      }
     };
     document.addEventListener('visibilitychange', onVisibility);
 
@@ -308,15 +329,24 @@ export function Fallback25DOntologyCanvas({
 
         if (p.panning) {
           const panScale = orbitRef.current.goalDistance * 0.0022;
-          orbitRef.current.goalTarget.x -= dx * panScale;
-          orbitRef.current.goalTarget.y += dy * panScale;
+          const delta = computeYawRotatedPanDelta(dx, dy, orbitRef.current.yaw, panScale);
+          orbitRef.current.goalTarget.x += delta.x;
+          orbitRef.current.goalTarget.y += delta.y;
+          orbitRef.current.goalTarget.z += delta.z;
         } else {
-          orbitRef.current.goalYaw += dx * 0.0075;
-          orbitRef.current.goalPitch = Math.max(
+          const { dYaw, nextPitch } = computeOrbitDragDelta(
+            dx,
+            dy,
+            orbitRef.current.goalPitch,
+            0.0072,
+            0.0068,
             -1.15,
-            Math.min(1.22, orbitRef.current.goalPitch + dy * 0.007),
+            1.22,
           );
+          orbitRef.current.goalYaw += dYaw;
+          orbitRef.current.goalPitch = nextPitch;
         }
+        scheduleRender();
         return;
       }
 
@@ -324,6 +354,7 @@ export function Fallback25DOntologyCanvas({
       canvas.style.cursor = hit ? 'pointer' : 'grab';
       if (hit !== propsRef.current.hoveredNodeId) {
         propsRef.current.onHoverNode(hit);
+        scheduleRender();
       }
     };
 
@@ -340,11 +371,14 @@ export function Fallback25DOntologyCanvas({
           propsRef.current.onClearSelection?.();
         }
       }
+      scheduleRender();
     };
 
     const onPointerLeave = () => {
       pointerStateRef.current.dragging = false;
+      pointerStateRef.current.panning = false;
       propsRef.current.onHoverNode(null);
+      scheduleRender();
     };
 
     const onWheel = (e: WheelEvent) => {
@@ -353,6 +387,7 @@ export function Fallback25DOntologyCanvas({
         10,
         Math.min(56, orbitRef.current.goalDistance + e.deltaY * 0.022),
       );
+      scheduleRender();
     };
 
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
@@ -360,11 +395,10 @@ export function Fallback25DOntologyCanvas({
     canvas.addEventListener('pointerdown', onPointerDown);
     canvas.addEventListener('pointermove', onPointerMove);
     canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerLeave);
     canvas.addEventListener('pointerleave', onPointerLeave);
     canvas.addEventListener('wheel', onWheel, { passive: false });
     canvas.addEventListener('contextmenu', onContextMenu);
-
-    let rafId = 0;
 
     const drawNodeShape = (
       node: OntologyNode,
@@ -503,13 +537,13 @@ export function Fallback25DOntologyCanvas({
     };
 
     const renderFrame = (nowMs: number) => {
-      rafId = window.requestAnimationFrame(renderFrame);
-      if (isDocHidden) return;
+      rafId = 0;
+      if (disposed || isDocHidden) return;
 
       const cur = propsRef.current;
       const orb = orbitRef.current;
-      const lerp = cur.reducedMotion ? 0.35 : 0.14;
-      const tSec = nowMs * 0.001;
+      const lerp = resolveCameraLerpFactor(cur.reducedMotion, 0.14);
+      const tSec = cur.reducedMotion ? 0 : nowMs * 0.001;
 
       orb.yaw += (orb.goalYaw - orb.yaw) * lerp;
       orb.pitch += (orb.goalPitch - orb.pitch) * lerp;
@@ -1006,17 +1040,28 @@ export function Fallback25DOntologyCanvas({
       }
 
       ctx.restore();
+
+      // 동작 줄이기 모드에서는 연속 rAF를 돌리지 않고 상호작용·상태 변경 시 scheduleRender()로 1프레임 즉시 갱신
+      if (!cur.reducedMotion && !disposed && !isDocHidden) {
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
     };
 
-    rafId = window.requestAnimationFrame(renderFrame);
+    resize();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      disposed = true;
+      scheduleRenderRef.current = null;
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       resizeObserver?.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
+      canvas.removeEventListener('pointercancel', onPointerLeave);
       canvas.removeEventListener('pointerleave', onPointerLeave);
       canvas.removeEventListener('wheel', onWheel);
       canvas.removeEventListener('contextmenu', onContextMenu);
@@ -1024,7 +1069,14 @@ export function Fallback25DOntologyCanvas({
   }, []);
 
   return (
-    <div ref={containerRef} className="ontology-canvas-host" data-renderer="canvas25d">
+    <div
+      ref={containerRef}
+      className="ontology-canvas-host"
+      data-renderer="canvas25d"
+      role="region"
+      aria-label={canvasAriaLabel ?? '5층 AI 소프트웨어 아키텍처 2.5D 경량 온톨로지 뷰포트'}
+      aria-describedby={canvasDescribedBy}
+    >
       <canvas ref={canvasRef} className="ontology-canvas-el" aria-hidden="true" />
     </div>
   );

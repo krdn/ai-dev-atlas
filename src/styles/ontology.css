@@ -332,8 +332,16 @@
   z-index: 6;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0.35rem;
   pointer-events: none;
+}
+
+.onto-telemetry-live {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
 }
 
 .onto-telemetry-pill {
@@ -344,6 +352,11 @@
   padding: 0.18rem 0.52rem;
   border-radius: 999px;
   backdrop-filter: blur(4px);
+}
+
+.onto-telemetry-pill.onto-telemetry-explode {
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
 }
 
 .onto-telemetry-pill strong {
@@ -558,8 +571,10 @@
 
 .onto-mobile-scroll-hint {
   display: none;
-  color: #94a3b8;
-  font-size: 0.7rem;
+  color: #cbd5e1;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .onto-deck-overview-list {
@@ -1228,6 +1243,21 @@
 
   .ontology-inspector {
     max-height: none;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .ontology-canvas-host {
+    touch-action: pan-y;
+  }
+
+  .onto-mobile-scroll-hint {
+    display: block;
+    width: 100%;
+  }
+
+  .onto-controls-hint {
+    display: none;
   }
 }
 
