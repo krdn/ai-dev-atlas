@@ -105,11 +105,11 @@ npm run build:standalone -- --out /tmp/ai-dev-atlas-standalone-check.html
 ### 배포 워크플로 구조 (`.github/workflows/deploy-pages.yml`)
 
 - **실행 조건**: `main` 브랜치 `push` 및 수동 `workflow_dispatch`에서만 트리거되며, `pull_request` 이벤트에서는 절대 실행되지 않는다. 또한 `deploy` 잡에 `if: github.ref == 'refs/heads/main'` 조건을 두어 `workflow_dispatch`가 타 브랜치에서 수동 실행되더라도 실제 Pages 배포는 차단한다.
-- **동시성 보호 (`deploy` 잡 범위 한정)**: 워크플로 최상위가 아닌 **`deploy` 잡 범위**에만 `concurrency`를 두고(`group: ${{ github.ref == 'refs/heads/main' && 'pages' || format('pages-non-main-{0}', github.run_id) }}`, `cancel-in-progress: false`), 비-`main` 브랜치의 수동 `workflow_dispatch` 빌드 검증 실행이 `main` 배포 동시성 큐(`pages`)를 점유하거나 가로막지 않도록 분리하면서 진행 중인 `main` 배포가 도중에 취소되지 않게 보호한다.
+- **동시성 보호 (워크플로 최상위 조건부 격리 및 역전 경합 차단)**: 워크플로 **최상위(workflow-level)** 에 조건부 `concurrency`(`group: ${{ github.ref == 'refs/heads/main' && 'pages' || format('pages-non-main-{0}', github.run_id) }}`, `cancel-in-progress: false`)를 두어 `main` 실행은 `build` → `deploy` 전 구간을 단일 `pages` 그룹으로 직렬화한다. 이를 통해 진행 중인 `main` 배포가 도중에 취소되지 않게 보호하고, 선행 커밋 빌드가 뒤늦게 끝나 대기 중인 최신 `main` 배포(연속 `push` 또는 롤백 커밋)를 대기열에서 밀어내는 역전 경합을 원천 차단한다. 동시에 비-`main` 브랜치의 수동 `workflow_dispatch` 빌드 검증 실행은 `pages-non-main-<run_id>` 독립 그룹으로 분리되어 `main` 배포 동시성 큐(`pages`)를 점유하거나 가로막지 않는다.
 - **액션 커밋 SHA 고정 및 최소 권한 분리 (`ubuntu-latest` 전용, 시크릿 미주입)**:
   - `.github/workflows/deploy-pages.yml`과 `.github/workflows/ci.yml`의 모든 GitHub Actions 참조(`actions/checkout`, `actions/setup-node`, `actions/upload-pages-artifact`, `actions/deploy-pages`)는 가변 메이저 태그 대신 검증된 40자 커밋 SHA와 버전 주석(`# vX.Y.Z`, Node 24 런타임 기준)으로 고정해 공급망 변조 위험을 차단하고 Dependabot의 SHA 갱신을 지원한다.
   - `build` 잡 (`permissions: contents: read`): SHA 고정 `actions/checkout` (`v7.0.1`, `persist-credentials: false`) 및 `actions/setup-node` (`v7.2.0`)로 `npm ci` 후 결정적 검증 게이트(`verify:data`, `verify:weekly`, `typecheck`, `test`, `build`)를 선행 실행하고, `dist/.nojekyll` 생성 및 `dist/index.html`(`./assets/` 상대 경로)·`dist/CNAME`(`aidevatlas.krdn.net`) 검증을 통과한 뒤 SHA 고정 `actions/upload-pages-artifact` (`v5.0.1`, `include-hidden-files: true`로 `dist/.nojekyll`을 포함하고 `.git`/`.github`은 계속 제외)로 아티팩트를 업로드한다(`contents: read` 최소 권한 잡에서 `getPages()` HTTP 403을 유발할 수 있는 `actions/configure-pages`는 사용하지 않는다).
-  - `deploy` 잡 (`if: github.ref == 'refs/heads/main'`, `needs: build`, `permissions: { pages: write, id-token: write }`, `concurrency` 잡 한정, `environment: github-pages`): SHA 고정 `actions/deploy-pages` (`v5.0.1`)로 업로드된 정적 아티팩트만 게시한다(`--live` 외부 크롤러 미실행).
+  - `deploy` 잡 (`if: github.ref == 'refs/heads/main'`, `needs: build`, `permissions: { pages: write, id-token: write }`, `environment: github-pages`): SHA 고정 `actions/deploy-pages` (`v5.0.1`)로 업로드된 정적 아티팩트만 게시한다(`--live` 외부 크롤러 미실행).
 
 ### GitHub Pages 설정 및 Cloudflare DNS(`krdn.net`) 연결 절차
 

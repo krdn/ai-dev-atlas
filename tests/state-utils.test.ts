@@ -37,6 +37,20 @@ interface ParsedWorkflowDocument {
 
 const SHA_PINNED_ACTION_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+@[0-9a-f]{40}$/;
 const VERSION_COMMENT_RE = /^#\s*v\d+\.\d+\.\d+\b/;
+const BLOCK_SCALAR_HEADER_RE = /^([|>])([+-][1-9]|[1-9][+-]|[+-]|[1-9])?$/;
+const ALLOWED_STEP_KEYS = new Set([
+  'id',
+  'if',
+  'name',
+  'uses',
+  'run',
+  'working-directory',
+  'shell',
+  'with',
+  'env',
+  'continue-on-error',
+  'timeout-minutes',
+]);
 
 /**
  * 따옴표 바깥의 인라인 주석(`# ...`)과 본문 값을 분리한다.
@@ -77,15 +91,23 @@ function splitYamlValueAndComment(raw: string): { value: string; comment: string
 }
 
 /**
- * YAML 매핑 라인에서 첫 번째 유효 `key: value` 경계를 찾는다.
+ * YAML 플로우 컬렉션(`[...]`, `{...}`) 내부 요소를 최상위 쉼표 기준으로 분리한다.
  */
-function splitYamlMappingLine(trimmed: string): { key: string; rest: string } | null {
+function splitTopLevelFlowItems(inner: string, contextLabel: string): string[] {
+  if (!inner) return [];
+  const items: string[] = [];
+  let current = '';
   let inSingle = false;
   let inDouble = false;
-  for (let i = 0; i < trimmed.length; i += 1) {
-    const ch = trimmed.charAt(i);
+  let braceDepth = 0;
+  let bracketDepth = 0;
+
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner.charAt(i);
     if (inSingle) {
-      if (ch === "'" && trimmed.charAt(i + 1) === "'") {
+      current += ch;
+      if (ch === "'" && inner.charAt(i + 1) === "'") {
+        current += inner.charAt(i + 1);
         i += 1;
       } else if (ch === "'") {
         inSingle = false;
@@ -93,7 +115,9 @@ function splitYamlMappingLine(trimmed: string): { key: string; rest: string } | 
       continue;
     }
     if (inDouble) {
-      if (ch === '\\') {
+      current += ch;
+      if (ch === '\\' && i + 1 < inner.length) {
+        current += inner.charAt(i + 1);
         i += 1;
       } else if (ch === '"') {
         inDouble = false;
@@ -102,83 +126,161 @@ function splitYamlMappingLine(trimmed: string): { key: string; rest: string } | 
     }
     if (ch === "'") {
       inSingle = true;
+      current += ch;
     } else if (ch === '"') {
       inDouble = true;
-    } else if (
+      current += ch;
+    } else if (ch === '{') {
+      braceDepth += 1;
+      current += ch;
+    } else if (ch === '}') {
+      braceDepth -= 1;
+      if (braceDepth < 0) {
+        throw new Error(`Unmatched '}' in YAML flow collection at ${contextLabel}`);
+      }
+      current += ch;
+    } else if (ch === '[') {
+      bracketDepth += 1;
+      current += ch;
+    } else if (ch === ']') {
+      bracketDepth -= 1;
+      if (bracketDepth < 0) {
+        throw new Error(`Unmatched ']' in YAML flow collection at ${contextLabel}`);
+      }
+      current += ch;
+    } else if (ch === ',' && braceDepth === 0 && bracketDepth === 0) {
+      items.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+
+  if (inSingle || inDouble || braceDepth !== 0 || bracketDepth !== 0) {
+    throw new Error(`Unclosed quote or bracket in YAML flow collection at ${contextLabel}`);
+  }
+  if (current.trim().length > 0) {
+    items.push(current.trim());
+  }
+  return items;
+}
+
+/**
+ * YAML 매핑 라인(또는 플로우 매핑 엔트리)에서 첫 번째 유효 `key: value` 경계를 찾는다.
+ * 플로우 컬렉션(`{...}`, `[...]`) 시작 문자열은 블록 매핑 키로 오인하지 않는다.
+ */
+function splitYamlMappingLine(
+  trimmed: string,
+  inFlow = false,
+): { key: string; rest: string } | null {
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    return null;
+  }
+  let inSingle = false;
+  let inDouble = false;
+  let braceDepth = 0;
+  let bracketDepth = 0;
+  let lastNonSpaceBeforeColon = '';
+
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed.charAt(i);
+    if (inSingle) {
+      if (ch === "'" && trimmed.charAt(i + 1) === "'") {
+        i += 1;
+      } else if (ch === "'") {
+        inSingle = false;
+        lastNonSpaceBeforeColon = "'";
+      }
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '\\') {
+        i += 1;
+      } else if (ch === '"') {
+        inDouble = false;
+        lastNonSpaceBeforeColon = '"';
+      }
+      continue;
+    }
+    if (ch === "'") {
+      inSingle = true;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      continue;
+    }
+    if (ch === '{') {
+      braceDepth += 1;
+      lastNonSpaceBeforeColon = ch;
+      continue;
+    }
+    if (ch === '}') {
+      braceDepth = Math.max(0, braceDepth - 1);
+      lastNonSpaceBeforeColon = ch;
+      continue;
+    }
+    if (ch === '[') {
+      bracketDepth += 1;
+      lastNonSpaceBeforeColon = ch;
+      continue;
+    }
+    if (ch === ']') {
+      bracketDepth = Math.max(0, bracketDepth - 1);
+      lastNonSpaceBeforeColon = ch;
+      continue;
+    }
+
+    const nextCh = trimmed.charAt(i + 1);
+    const quotedKey = lastNonSpaceBeforeColon === '"' || lastNonSpaceBeforeColon === "'";
+    const validSeparator =
+      braceDepth === 0 &&
+      bracketDepth === 0 &&
       ch === ':' &&
-      (i === trimmed.length - 1 || trimmed.charAt(i + 1) === ' ' || trimmed.charAt(i + 1) === '\t')
-    ) {
+      (i === trimmed.length - 1 ||
+        nextCh === ' ' ||
+        nextCh === '\t' ||
+        (inFlow && (quotedKey || nextCh === '"' || nextCh === "'" || nextCh === '{' || nextCh === '[')));
+
+    if (validSeparator) {
       const rawKey = trimmed.slice(0, i).trim();
       if (!rawKey) return null;
-      const key = parseYamlScalar(rawKey);
+      const key = parseYamlPlainScalar(rawKey);
+      if (key === null || typeof key === 'object') return null;
       return {
         key: String(key),
         rest: trimmed.slice(i + 1).trim(),
       };
+    }
+
+    if (ch !== ' ' && ch !== '\t') {
+      lastNonSpaceBeforeColon = ch;
     }
   }
   return null;
 }
 
 /**
- * YAML 스칼라 또는 인라인 플로우 배열(`[a, b]`)을 파싱한다.
+ * 단일 스칼라 리터럴(문자열·불리언·숫자·null)을 파싱한다.
  */
-function parseYamlScalar(raw: string): YamlValue {
-  if (raw.startsWith('[') && raw.endsWith(']')) {
-    const inner = raw.slice(1, -1).trim();
-    if (!inner) return [];
-    const items: string[] = [];
-    let current = '';
-    let inSingle = false;
-    let inDouble = false;
-    for (let i = 0; i < inner.length; i += 1) {
-      const ch = inner.charAt(i);
-      if (inSingle) {
-        current += ch;
-        if (ch === "'" && inner.charAt(i + 1) === "'") {
-          current += inner.charAt(i + 1);
-          i += 1;
-        } else if (ch === "'") {
-          inSingle = false;
-        }
-        continue;
-      }
-      if (inDouble) {
-        current += ch;
-        if (ch === '\\' && i + 1 < inner.length) {
-          current += inner.charAt(i + 1);
-          i += 1;
-        } else if (ch === '"') {
-          inDouble = false;
-        }
-        continue;
-      }
-      if (ch === "'") {
-        inSingle = true;
-        current += ch;
-      } else if (ch === '"') {
-        inDouble = true;
-        current += ch;
-      } else if (ch === ',') {
-        items.push(current.trim());
-        current = '';
-      } else {
-        current += ch;
-      }
+function parseYamlPlainScalar(raw: string): YamlScalar {
+  if (raw.startsWith("'") || raw.startsWith('"')) {
+    const quote = raw.charAt(0);
+    if (raw.length < 2 || !raw.endsWith(quote)) {
+      throw new Error(`Unclosed quoted YAML scalar: ${raw}`);
     }
-    if (current.trim().length > 0) items.push(current.trim());
-    return items.map((item) => parseYamlScalar(item));
-  }
-  if (raw.startsWith("'") && raw.endsWith("'") && raw.length >= 2) {
-    return raw.slice(1, -1).replace(/''/g, "'");
-  }
-  if (raw.startsWith('"') && raw.endsWith('"') && raw.length >= 2) {
+    if (quote === "'") {
+      return raw.slice(1, -1).replace(/''/g, "'");
+    }
     return raw
       .slice(1, -1)
       .replace(/\\n/g, '\n')
       .replace(/\\t/g, '\t')
       .replace(/\\"/g, '"')
       .replace(/\\\\/g, '\\');
+  }
+  if (raw.startsWith('&') || raw.startsWith('*') || raw.startsWith('!')) {
+    throw new Error(`Unsupported YAML anchor, alias, or tag in workflow scalar: ${raw}`);
   }
   if (raw === 'true') return true;
   if (raw === 'false') return false;
@@ -189,12 +291,67 @@ function parseYamlScalar(raw: string): YamlValue {
 
 /**
  * 외부 의존성 없이 GitHub Actions 워크플로 YAML의 최상위·잡·스텝 구조를 파싱한다.
- * 블록 스칼라(`|`/`>`) 내부 텍스트는 YAML 키로 오인하지 않으며,
- * 각 스텝의 `uses` 값과 인라인 버전 주석을 AST 경로와 함께 수집한다.
+ * 지원하는 YAML 부분집합:
+ * - 블록 매핑·시퀀스(하이픈 뒤 가변 공백 포함), 단일 줄 인라인 플로우 배열(`[a, b]`) 및 인라인 플로우 매핑(`{k: v}`)
+ * - 블록 스칼라(`|`/`>`, chomping `+-`, 들여쓰기 지시자 `1..9`)
+ * - 다중 줄 플로우 컬렉션(`{\n...}` / `[\n...]`)이나 비문자열 `uses`는 명시적 오류로 거부(Fail-Closed)한다.
+ * 각 스텝(블록·블록 스칼라·인라인 플로우 매핑 포함)의 `uses` 값과 인라인 버전 주석을 AST 경로와 함께 전수 수집한다.
  */
 function parseWorkflowYaml(source: string): ParsedWorkflowDocument {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
   const usesEntries: UsesPinEntry[] = [];
+
+  const recordUsesEntry = (entryPath: string, value: YamlValue, comment: string | null): void => {
+    if (typeof value !== 'string') {
+      throw new Error(`Invalid non-string uses value at ${entryPath}`);
+    }
+    usesEntries.push({ path: entryPath, uses: value.trim(), comment });
+  };
+
+  const parseYamlInlineValue = (
+    raw: string,
+    entryPath: string,
+    lineComment: string | null,
+  ): YamlValue => {
+    if (raw.startsWith('[')) {
+      if (!raw.endsWith(']')) {
+        throw new Error(`Unsupported multiline or unclosed YAML flow sequence at ${entryPath}: ${raw}`);
+      }
+      const inner = raw.slice(1, -1).trim();
+      const items = splitTopLevelFlowItems(inner, entryPath);
+      return items.map((item, idx) =>
+        parseYamlInlineValue(item, `${entryPath}[${idx}]`, lineComment),
+      );
+    }
+
+    if (raw.startsWith('{')) {
+      if (!raw.endsWith('}')) {
+        throw new Error(`Unsupported multiline or unclosed YAML flow mapping at ${entryPath}: ${raw}`);
+      }
+      const inner = raw.slice(1, -1).trim();
+      const entries = splitTopLevelFlowItems(inner, entryPath);
+      const map: YamlMap = {};
+      for (const entry of entries) {
+        if (!entry) continue;
+        const split = splitYamlMappingLine(entry, true);
+        if (!split) {
+          throw new Error(`Invalid YAML flow mapping entry at ${entryPath}: ${entry}`);
+        }
+        const childPath = entryPath ? `${entryPath}.${split.key}` : split.key;
+        const childVal =
+          split.rest.length === 0
+            ? null
+            : parseYamlInlineValue(split.rest, childPath, lineComment);
+        if (split.key === 'uses') {
+          recordUsesEntry(childPath, childVal, lineComment);
+        }
+        map[split.key] = childVal;
+      }
+      return map;
+    }
+
+    return parseYamlPlainScalar(raw);
+  };
 
   const lineAt = (index: number): string => lines[index] ?? '';
 
@@ -216,9 +373,15 @@ function parseWorkflowYaml(source: string): ParsedWorkflowDocument {
   const parseBlockScalar = (
     startIndex: number,
     parentIndent: number,
+    style: '|' | '>',
+    modifier: string,
   ): { value: string; nextIndex: number } => {
     let idx = startIndex;
-    let blockIndent: number | null = null;
+    const indentDigitMatch = modifier.match(/[1-9]/);
+    let blockIndent: number | null = indentDigitMatch
+      ? parentIndent + Number(indentDigitMatch[0])
+      : null;
+    const keepTrailing = modifier.includes('+');
     const collected: string[] = [];
 
     while (idx < lines.length) {
@@ -234,15 +397,49 @@ function parseWorkflowYaml(source: string): ParsedWorkflowDocument {
       }
       if (blockIndent === null) {
         blockIndent = indent;
+      } else if (indent < blockIndent) {
+        throw new Error(`Invalid block scalar indentation at line ${idx + 1}: ${line}`);
       }
-      collected.push(line.slice(Math.min(blockIndent, indent)));
+      collected.push(line.slice(blockIndent));
       idx += 1;
     }
 
-    while (collected.length > 0 && collected[collected.length - 1] === '') {
-      collected.pop();
+    if (!keepTrailing) {
+      while (collected.length > 0 && collected[collected.length - 1] === '') {
+        collected.pop();
+      }
     }
-    return { value: collected.join('\n'), nextIndex: idx };
+
+    if (style === '|') {
+      return { value: collected.join('\n'), nextIndex: idx };
+    }
+
+    // Folded block scalar ('>'): 기준 들여쓰기 일반 줄바꿈은 공백으로 접고 빈 줄·더 깊은 들여쓰기는 줄바꿈 유지
+    const folded: string[] = [];
+    for (const seg of collected) {
+      if (seg === '') {
+        folded.push('\n');
+      } else if (
+        folded.length === 0 ||
+        folded[folded.length - 1] === '\n' ||
+        seg.startsWith(' ') ||
+        seg.startsWith('\t')
+      ) {
+        if (folded.length > 0 && folded[folded.length - 1] !== '\n') {
+          folded.push(`\n${seg}`);
+        } else {
+          folded.push(seg);
+        }
+      } else {
+        const prev = folded[folded.length - 1] ?? '';
+        if (prev.startsWith(' ') || prev.startsWith('\t') || prev.includes('\n')) {
+          folded.push(`\n${seg}`);
+        } else {
+          folded[folded.length - 1] = `${prev} ${seg}`;
+        }
+      }
+    }
+    return { value: folded.join(''), nextIndex: idx };
   };
 
   const parseEntryValue = (
@@ -254,20 +451,33 @@ function parseWorkflowYaml(source: string): ParsedWorkflowDocument {
   ): { value: YamlValue; nextIndex: number } => {
     const { value: rawValue, comment } = splitYamlValueAndComment(rawRest);
 
-    if (/^[|>][+-]?$/.test(rawValue)) {
-      return parseBlockScalar(nextLineIndex, parentIndent);
+    const blockMatch = rawValue.match(BLOCK_SCALAR_HEADER_RE);
+    if (blockMatch) {
+      const style = blockMatch[1] as '|' | '>';
+      const modifier = blockMatch[2] ?? '';
+      const block = parseBlockScalar(nextLineIndex, parentIndent, style, modifier);
+      if (key === 'uses') {
+        recordUsesEntry(entryPath, block.value, comment);
+      }
+      return block;
+    }
+    if (rawValue.startsWith('|') || rawValue.startsWith('>')) {
+      throw new Error(`Invalid YAML block scalar header at ${entryPath}: ${rawValue}`);
     }
 
     if (rawValue.length > 0) {
-      const parsed = parseYamlScalar(rawValue);
-      if (key === 'uses' && typeof parsed === 'string') {
-        usesEntries.push({ path: entryPath, uses: parsed, comment });
+      const parsed = parseYamlInlineValue(rawValue, entryPath, comment);
+      if (key === 'uses') {
+        recordUsesEntry(entryPath, parsed, comment);
       }
       return { value: parsed, nextIndex: nextLineIndex };
     }
 
     const peek = nextContentIndex(nextLineIndex);
     if (peek >= lines.length) {
+      if (key === 'uses') {
+        throw new Error(`Empty uses entry at ${entryPath}`);
+      }
       return { value: null, nextIndex: peek };
     }
     const peekLine = lineAt(peek);
@@ -277,7 +487,13 @@ function parseWorkflowYaml(source: string): ParsedWorkflowDocument {
       peekIndent > parentIndent ||
       (peekIndent === parentIndent && (peekTrimmed === '-' || peekTrimmed.startsWith('- ')))
     ) {
+      if (key === 'uses') {
+        throw new Error(`Unsupported multiline mapping/scalar for uses at ${entryPath}`);
+      }
       return parseNode(peek, peekIndent, entryPath);
+    }
+    if (key === 'uses') {
+      throw new Error(`Empty uses entry at ${entryPath}`);
     }
     return { value: null, nextIndex: peek };
   };
@@ -337,8 +553,11 @@ function parseWorkflowYaml(source: string): ParsedWorkflowDocument {
       if (trimmed !== '-' && !trimmed.startsWith('- ')) break;
 
       const itemPath = `${pathPrefix}[${items.length}]`;
-      const rest = trimmed === '-' ? '' : trimmed.slice(2).trim();
-      const itemContentIndent = seqIndent + 2;
+      const afterHyphen = trimmed.slice(1);
+      const rest = afterHyphen.trim();
+      const dashAndSpacesWidth =
+        rest.length === 0 ? 2 : trimmed.length - afterHyphen.trimStart().length;
+      const itemContentIndent = seqIndent + dashAndSpacesWidth;
 
       if (rest.length === 0) {
         const peek = nextContentIndex(idx + 1);
@@ -375,8 +594,8 @@ function parseWorkflowYaml(source: string): ParsedWorkflowDocument {
           idx = firstParsed.nextIndex;
         }
       } else {
-        const { value: scalarRaw } = splitYamlValueAndComment(rest);
-        items.push(parseYamlScalar(scalarRaw));
+        const { value: scalarRaw, comment: scalarComment } = splitYamlValueAndComment(rest);
+        items.push(parseYamlInlineValue(scalarRaw, itemPath, scalarComment));
         idx += 1;
       }
     }
@@ -402,6 +621,74 @@ function parseWorkflowYaml(source: string): ParsedWorkflowDocument {
   }
   const root = parseMapping(first, getIndent(lineAt(first)), '');
   return { data: root.value, usesEntries };
+}
+
+/**
+ * 워크플로 YAML AST 전체의 모든 키·문자열 값을 재귀 수집해 `env`/`with`/`run` 등 전 구간의 시크릿·플래그 누수를 검사한다.
+ */
+function collectYamlStrings(
+  node: YamlValue,
+  pathPrefix = 'root',
+): Array<{ path: string; value: string }> {
+  if (typeof node === 'string') {
+    return [{ path: pathPrefix, value: node }];
+  }
+  if (Array.isArray(node)) {
+    return node.flatMap((item, idx) => collectYamlStrings(item, `${pathPrefix}[${idx}]`));
+  }
+  if (node && typeof node === 'object') {
+    const collected: Array<{ path: string; value: string }> = [];
+    for (const [k, v] of Object.entries(node)) {
+      const nextPath = `${pathPrefix}.${k}`;
+      collected.push({ path: `${nextPath}<key>`, value: k });
+      collected.push(...collectYamlStrings(v, nextPath));
+    }
+    return collected;
+  }
+  return [];
+}
+
+/**
+ * 모든 잡의 스텝 구조(허용 키 집합, `uses` XOR `run`)와 AST상의 `uses` 목록이 `usesEntries`와 1:1 일치하는지 교차 검증한다.
+ */
+function assertWorkflowStepsAndUsesParity(parsed: ParsedWorkflowDocument, label: string): void {
+  const jobs = asYamlMap(parsed.data.jobs, `${label}.jobs`);
+  const astUses: Array<{ path: string; uses: string }> = [];
+
+  for (const [jobId, rawJob] of Object.entries(jobs)) {
+    const job = asYamlMap(rawJob, `${label}.jobs.${jobId}`);
+    expect('uses' in job, `${label}.jobs.${jobId} must not call external reusable workflow`).toBe(
+      false,
+    );
+    const steps = asYamlSteps(job.steps, `${label}.jobs.${jobId}.steps`);
+    expect(steps.length).toBeGreaterThan(0);
+
+    steps.forEach((step, idx) => {
+      const stepPath = `jobs.${jobId}.steps[${idx}]`;
+      for (const key of Object.keys(step)) {
+        expect(
+          ALLOWED_STEP_KEYS.has(key),
+          `${label}.${stepPath} contains unsupported or malformed step key: ${key}`,
+        ).toBe(true);
+      }
+      const hasUses = 'uses' in step;
+      const hasRun = 'run' in step;
+      expect(hasUses !== hasRun, `${label}.${stepPath} must define exactly one of uses or run`).toBe(
+        true,
+      );
+      if (hasUses) {
+        expect(typeof step.uses).toBe('string');
+        astUses.push({ path: `${stepPath}.uses`, uses: String(step.uses).trim() });
+      }
+      if (hasRun) {
+        expect(typeof step.run).toBe('string');
+      }
+    });
+  }
+
+  expect(
+    parsed.usesEntries.map(({ path: entryPath, uses }) => ({ path: entryPath, uses })),
+  ).toEqual(astUses);
 }
 
 function asYamlMap(value: YamlValue | undefined, label: string): YamlMap {
@@ -741,24 +1028,42 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     const deployParsed = parseWorkflowYaml(deployRaw);
     const deployDoc = deployParsed.data;
 
-    // 트리거: main push + workflow_dispatch만 허용, pull_request/schedule 금지
+    // 트리거: 정확히 main push + workflow_dispatch 두 이벤트만 허용(repository_dispatch/schedule/pull_request 등 일절 금지)
+    expect(Object.keys(deployDoc).sort()).toEqual([
+      'concurrency',
+      'jobs',
+      'name',
+      'on',
+      'permissions',
+    ]);
     const deployOn = asYamlMap(deployDoc.on, 'deploy.on');
+    expect(Object.keys(deployOn).sort()).toEqual(['push', 'workflow_dispatch']);
     const deployPush = asYamlMap(deployOn.push, 'deploy.on.push');
+    expect(Object.keys(deployPush)).toEqual(['branches']);
     expect(deployPush.branches).toEqual(['main']);
-    expect('workflow_dispatch' in deployOn).toBe(true);
-    expect('pull_request' in deployOn).toBe(false);
-    expect('pull_request_target' in deployOn).toBe(false);
-    expect('schedule' in deployOn).toBe(false);
+    expect(deployOn.workflow_dispatch).toBeNull();
 
-    // 최상위 최소 권한 및 최상위 concurrency 제거(비-main 수동 실행이 pages 큐를 점유하지 않도록 deploy 잡에만 배치)
+    // 최상위 최소 권한 및 최상위 조건부 concurrency(main은 빌드 단계부터 직렬화해 역전 경합 차단, 비-main은 run_id 그룹으로 격리)
     expect(deployDoc.permissions).toEqual({ contents: 'read' });
-    expect(deployDoc.concurrency).toBeUndefined();
+    const deployTopConcurrency = asYamlMap(deployDoc.concurrency, 'deploy.concurrency');
+    expect(deployTopConcurrency).toEqual({
+      group:
+        "${{ github.ref == 'refs/heads/main' && 'pages' || format('pages-non-main-{0}', github.run_id) }}",
+      'cancel-in-progress': false,
+    });
 
     const deployJobs = asYamlMap(deployDoc.jobs, 'deploy.jobs');
     expect(Object.keys(deployJobs)).toEqual(['build', 'deploy']);
+    assertWorkflowStepsAndUsesParity(deployParsed, 'deploy');
 
     // build 잡 구조 검증
     const buildJob = asYamlMap(deployJobs.build, 'jobs.build');
+    expect(Object.keys(buildJob).sort()).toEqual([
+      'permissions',
+      'runs-on',
+      'steps',
+      'timeout-minutes',
+    ]);
     expect(buildJob['runs-on']).toBe('ubuntu-latest');
     expect(buildJob['timeout-minutes']).toBe(10);
     expect(buildJob.permissions).toEqual({ contents: 'read' });
@@ -811,8 +1116,17 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     expect(buildRunsText).not.toContain('--live');
     expect(buildRunsText).not.toContain('secrets.');
 
-    // deploy 잡 구조 검증: main 전용 if + build 의존 + deploy 전용 권한 + deploy 한정 concurrency + environment + deploy-pages SHA
+    // deploy 잡 구조 검증: main 전용 if + build 의존 + deploy 전용 권한 + 잡 단독 concurrency 미사용(최상위에서 직렬화) + environment + deploy-pages SHA
     const deployJob = asYamlMap(deployJobs.deploy, 'jobs.deploy');
+    expect(Object.keys(deployJob).sort()).toEqual([
+      'environment',
+      'if',
+      'needs',
+      'permissions',
+      'runs-on',
+      'steps',
+      'timeout-minutes',
+    ]);
     expect(deployJob.if).toBe("github.ref == 'refs/heads/main'");
     expect(deployJob.needs).toBe('build');
     expect(deployJob['runs-on']).toBe('ubuntu-latest');
@@ -821,13 +1135,7 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
       pages: 'write',
       'id-token': 'write',
     });
-
-    const deployConcurrency = asYamlMap(deployJob.concurrency, 'jobs.deploy.concurrency');
-    expect(deployConcurrency).toEqual({
-      group:
-        "${{ github.ref == 'refs/heads/main' && 'pages' || format('pages-non-main-{0}', github.run_id) }}",
-      'cancel-in-progress': false,
-    });
+    expect(deployJob.concurrency).toBeUndefined();
 
     expect(deployJob.environment).toEqual({
       name: 'github-pages',
@@ -840,11 +1148,12 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
     );
     expect(deployActionStep).toBeDefined();
     expect(deployActionStep?.id).toBe('deployment');
-    const deployRunsText = deploySteps
-      .map((step) => (typeof step.run === 'string' ? step.run : ''))
-      .join('\n');
-    expect(deployRunsText).not.toContain('--live');
-    expect(deployRunsText).not.toContain('secrets.');
+
+    // deploy-pages.yml AST 전 구간(최상위/잡/스텝 env·with·run 등 모든 키와 문자열) 시크릿 미주입·--live 미실행 검증
+    for (const entry of collectYamlStrings(deployDoc, 'deploy')) {
+      expect(entry.value, `${entry.path} must not reference secrets`).not.toMatch(/\bsecrets\b/i);
+      expect(entry.value, `${entry.path} must not execute --live`).not.toContain('--live');
+    }
 
     // deploy-pages.yml의 모든 uses 참조가 40자 커밋 SHA + 버전 주석(# vX.Y.Z)으로 고정되어 있는지 전수 검증
     expect(deployParsed.usesEntries.length).toBe(4);
@@ -855,19 +1164,24 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
       );
     }
 
-    // 2) ci.yml 잡 단위 YAML 구조·액션 40자 SHA 고정 및 deploy-pages.yml과의 SHA 정합성 검증
+    // 2) ci.yml 잡 단위 YAML 구조·정확한 허용 트리거 집합·액션 40자 SHA 고정 및 deploy-pages.yml과의 SHA 정합성 검증
     const ciRaw = fs.readFileSync(path.join(repoRoot, '.github/workflows/ci.yml'), 'utf8');
     const ciParsed = parseWorkflowYaml(ciRaw);
     const ciDoc = ciParsed.data;
+    expect(Object.keys(ciDoc).sort()).toEqual(['jobs', 'name', 'on', 'permissions']);
     const ciOn = asYamlMap(ciDoc.on, 'ci.on');
-    expect(asYamlMap(ciOn.push, 'ci.on.push').branches).toEqual(['main']);
-    expect('pull_request' in ciOn).toBe(true);
-    expect('schedule' in ciOn).toBe(false);
+    expect(Object.keys(ciOn).sort()).toEqual(['pull_request', 'push']);
+    const ciPush = asYamlMap(ciOn.push, 'ci.on.push');
+    expect(Object.keys(ciPush)).toEqual(['branches']);
+    expect(ciPush.branches).toEqual(['main']);
+    expect(ciOn.pull_request).toBeNull();
     expect(ciDoc.permissions).toEqual({ contents: 'read' });
 
     const ciJobs = asYamlMap(ciDoc.jobs, 'ci.jobs');
     expect(Object.keys(ciJobs)).toEqual(['verify']);
+    assertWorkflowStepsAndUsesParity(ciParsed, 'ci');
     const verifyJob = asYamlMap(ciJobs.verify, 'ci.jobs.verify');
+    expect(Object.keys(verifyJob).sort()).toEqual(['runs-on', 'steps', 'timeout-minutes']);
     expect(verifyJob['runs-on']).toBe('ubuntu-latest');
     expect(verifyJob['timeout-minutes']).toBe(10);
     expect(verifyJob.permissions).toBeUndefined();
@@ -897,40 +1211,88 @@ describe('로컬 진척 저장 및 URL/file:// 선택 상태 공유', () => {
       );
     }
 
-    const ciRunsText = verifySteps
-      .map((step) => (typeof step.run === 'string' ? step.run : ''))
-      .join('\n');
-    expect(ciRunsText).not.toContain('--live');
-    expect(ciRunsText).not.toContain('secrets.');
+    // ci.yml AST 전 구간(최상위/잡/스텝 env·with·run 등 모든 키와 문자열) 시크릿 미주입·--live 미실행 검증
+    for (const entry of collectYamlStrings(ciDoc, 'ci')) {
+      expect(entry.value, `${entry.path} must not reference secrets`).not.toMatch(/\bsecrets\b/i);
+      expect(entry.value, `${entry.path} must not execute --live`).not.toContain('--live');
+    }
 
-    // 3) YAML 구조 파서 자체의 회귀 검증: 최상위 concurrency 잔존·권한 오배치·가변 태그 참조를 정확히 식별
+    // 3) YAML 구조 파서 자체의 보안 회귀 검증: 블록 스칼라·인라인 매핑 uses, env/with 시크릿, 비허용 트리거, 포맷 변형을 정확히 식별
     const misconfigured = parseWorkflowYaml(`
 name: Broken
-permissions:
-  contents: read
-concurrency:
-  group: pages
-  cancel-in-progress: false
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  repository_dispatch:
+permissions: {contents: read}
+env:
+  TOP_SECRET: \${{ secrets.SAMPLE }}
 jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
       pages: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      -   uses: actions/checkout@v4
+          with:
+            token: \${{ secrets.STEP_TOKEN }}
+      - uses: >-
+          actions/setup-node@v4
+      - {uses: actions/upload-pages-artifact@v3}
+      - {"uses":"actions/deploy-pages@v4"}
       - name: script
-        run: |
+        run: |2-
           echo "uses: actions/fake@v1"
 `);
-    expect(misconfigured.data.concurrency).toEqual({
+    assertWorkflowStepsAndUsesParity(misconfigured, 'broken');
+    expect(misconfigured.data.permissions).toEqual({ contents: 'read' });
+    expect(misconfigured.data.concurrency).toBeUndefined();
+    const brokenOn = asYamlMap(misconfigured.data.on, 'broken.on');
+    expect(Object.keys(brokenOn).sort()).not.toEqual(['push', 'workflow_dispatch']);
+    const brokenJobs = asYamlMap(misconfigured.data.jobs, 'broken.jobs');
+    expect(asYamlMap(brokenJobs.build, 'broken.build').permissions).toEqual({ pages: 'write' });
+    expect(asYamlMap(brokenJobs.build, 'broken.build').concurrency).toEqual({
       group: 'pages',
       'cancel-in-progress': false,
     });
-    const brokenJobs = asYamlMap(misconfigured.data.jobs, 'broken.jobs');
-    expect(asYamlMap(brokenJobs.build, 'broken.build').permissions).toEqual({ pages: 'write' });
-    expect(misconfigured.usesEntries).toHaveLength(1);
-    const firstBrokenUses = misconfigured.usesEntries[0];
-    expect(firstBrokenUses?.uses ?? '').not.toMatch(SHA_PINNED_ACTION_RE);
-    expect(firstBrokenUses?.comment).toBeNull();
+
+    // 일반·가변 공백·블록 스칼라(>-)·인라인 플로우 매핑({uses: ...}, {"uses":"..."}) 4종이 모두 usesEntries에 포착되고 run 내부 가짜 uses는 제외됨
+    expect(misconfigured.usesEntries.map((e) => e.uses)).toEqual([
+      'actions/checkout@v4',
+      'actions/setup-node@v4',
+      'actions/upload-pages-artifact@v3',
+      'actions/deploy-pages@v4',
+    ]);
+    for (const brokenEntry of misconfigured.usesEntries) {
+      expect(brokenEntry.uses).not.toMatch(SHA_PINNED_ACTION_RE);
+      expect(brokenEntry.comment).toBeNull();
+    }
+
+    // 최상위 env 및 스텝 with 내부 secrets 참조(점·대괄호 표기 포함)가 AST 문자열 수집기에서 누락 없이 탐지됨
+    const secretHits = collectYamlStrings(misconfigured.data, 'broken').filter((entry) =>
+      /\bsecrets\b/i.test(entry.value),
+    );
+    expect(secretHits.map((hit) => hit.path)).toEqual([
+      'broken.env.TOP_SECRET',
+      'broken.jobs.build.steps[0].with.token',
+    ]);
+
+    // 다중 줄 플로우 매핑 등 미지원 모호 구문은 조용히 통과시키지 않고 즉시 파싱 예외(Fail-Closed)로 거부
+    expect(() =>
+      parseWorkflowYaml(`
+name: MultilineFlow
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - {
+          uses: actions/checkout@v4
+        }
+`),
+    ).toThrow(/Unsupported multiline or unclosed YAML flow mapping/);
   });
 });
